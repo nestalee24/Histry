@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mexican Cession, 1848 (animated, 12 beats)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<style>
+  :root { --paper: #ECE9E0; --ink: #1a1a1a; --accent: #E0B93B; }
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  #stage {
+    position: absolute; left: 50%; top: 50%;
+    width: 1920px; height: 1080px; transform-origin: 0 0;
+    background: var(--paper);
+    font-family: Georgia, "Times New Roman", serif;
+    cursor: pointer;
+  }
+  svg, canvas { position: absolute; left: 0; top: 0; display: block; }
+  #grain { pointer-events: none; mix-blend-mode: multiply; }
+
+  .graticule { fill: none; stroke: var(--ink); stroke-width: 0.4; stroke-opacity: 0.12; }
+  .land { fill: var(--paper); }
+  .coast { fill: none; stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; }
+  .fill { fill: var(--accent); }
+  /* Borders are dashed, routes are dotted. */
+  .border { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-dasharray: 7 5; stroke-linejoin: round; }
+  .border.thin { stroke-width: 1.1; stroke-dasharray: 5 4; }
+  .border.heavy { stroke-width: 2.6; stroke-dasharray: 10 6; }
+  .route { fill: none; stroke: var(--ink); stroke-width: 3.2; stroke-linecap: round; stroke-dasharray: 0.1 10; }
+
+  text { font-family: Georgia, serif; fill: var(--ink); }
+  .sea { font-style: italic; font-size: 22px; letter-spacing: 3px; fill-opacity: 0.7; }
+  .halo { paint-order: stroke; stroke: var(--paper); stroke-width: 6px; stroke-linejoin: round; }
+  .place-name { font-size: 50px; letter-spacing: 9px; }
+  .place-sub { font-style: italic; font-size: 30px; letter-spacing: 4px; }
+  .pin-label { font-size: 26px; }
+  .state-label { font-size: 24px; letter-spacing: 3px; fill-opacity: 0.85; }
+  .q { font-size: 54px; font-style: italic; }
+  .caption { font-size: 54px; letter-spacing: 1px; }
+  .hud-val { font-size: 40px; font-weight: bold; }
+  .hud-sub { font-size: 22px; font-style: italic; }
+  .frame { fill: none; stroke: var(--ink); }
+  #timecode { font-family: Georgia, serif; font-size: 20px; fill: var(--ink); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="map" width="1920" height="1080" viewBox="0 0 1920 1080">
+    <defs>
+      <clipPath id="land-clip"><path id="land-clip-path"/></clipPath>
+      <clipPath id="frame-clip"><rect x="46" y="46" width="1828" height="988"/></clipPath>
+    </defs>
+    <rect width="1920" height="1080" fill="#ECE9E0"/>
+
+    <g clip-path="url(#frame-clip)">
+      <!-- the map, redrawn from the camera every frame -->
+      <path id="graticule" class="graticule"/>
+      <path id="land" class="land"/>
+      <g clip-path="url(#land-clip)">
+        <path id="cession-fill" class="fill"/>
+        <path id="cali-fill" class="fill"/>
+      </g>
+      <path id="coast" class="coast"/>
+      <g clip-path="url(#land-clip)"><path id="cession-edge" class="border"/></g>
+      <path id="states" class="border thin"/>
+      <path id="cali-edge" class="border"/>
+      <path id="border-1848" class="border heavy"/>
+      <path id="route" class="route"/>
+      <g id="sea-labels"></g>
+      <g id="state-labels"></g>
+      <g id="pins"></g>
+      <g id="place-label"></g>
+
+      <!-- small drawn props: coin, clock, bar chart -->
+      <g id="coin" transform="translate(1690,250)">
+        <circle r="84" fill="#E0B93B" stroke="#1a1a1a" stroke-width="2.5"/>
+        <circle r="70" fill="none" stroke="#1a1a1a" stroke-width="1.2" stroke-dasharray="2 5"/>
+        <text id="coin-val" class="hud-val" text-anchor="middle" y="12"></text>
+        <text id="coin-sub" class="hud-sub" text-anchor="middle" y="130"></text>
+      </g>
+      <g id="clock" transform="translate(1690,240)">
+        <circle r="80" fill="#ECE9E0" stroke="#1a1a1a" stroke-width="2.5"/>
+        <circle r="72" fill="none" stroke="#1a1a1a" stroke-width="0.8"/>
+        <g id="clock-ticks"></g>
+        <line id="hand-h" x1="0" y1="8" x2="0" y2="-40" stroke="#1a1a1a" stroke-width="5" stroke-linecap="round"/>
+        <line id="hand-m" x1="0" y1="10" x2="0" y2="-60" stroke="#1a1a1a" stroke-width="2.5" stroke-linecap="round"/>
+        <circle r="6" fill="#E0B93B" stroke="#1a1a1a" stroke-width="1.5"/>
+        <text id="clock-date" class="hud-val halo" text-anchor="middle" y="140" style="font-size:34px"></text>
+      </g>
+      <g id="bars">
+        <line x1="1440" x2="1840" y1="780" y2="780" stroke="#1a1a1a" stroke-width="2"/>
+        <rect id="bar-a" x="1480" width="120" fill="#ECE9E0" stroke="#1a1a1a" stroke-width="2"/>
+        <rect id="bar-b" x="1680" width="120" fill="#E0B93B" stroke="#1a1a1a" stroke-width="2"/>
+        <text id="bar-a-val" class="hud-val halo" x="1540" text-anchor="middle">$15M</text>
+        <text id="bar-b-val" class="hud-val halo" x="1740" text-anchor="middle">$81M</text>
+        <text class="hud-sub halo" x="1540" y="815" text-anchor="middle">price, 1848</text>
+        <text class="hud-sub halo" x="1740" y="815" text-anchor="middle">mined, 1852</text>
+      </g>
+
+      <!-- caption plate -->
+      <g id="caption-g">
+        <rect id="caption-plate" y="912" height="96" fill="#ECE9E0" stroke="#1a1a1a" stroke-width="1.2"/>
+        <text id="caption" class="caption" x="960" y="978" text-anchor="middle"></text>
+      </g>
+    </g>
+
+    <rect class="frame" x="36" y="36" width="1848" height="1008" stroke-width="2"/>
+    <rect class="frame" x="46" y="46" width="1828" height="988" stroke-width="0.7"/>
+    <text id="timecode" x="60" y="1068"></text>
+  </svg>
+  <canvas id="grain" width="1920" height="1080"></canvas>
+</div>
+
+<script>
+// ===========================================================================
+// TIMELINE: 12 beats. Each beat's time INCLUDES its 1.5 s camera move,
+// so the total is exactly the sum of the beat lengths.
+// view = the area the camera frames, [[west, south], [east, north]].
+// ===========================================================================
+const BEATS = [
+  { cap: "Mexico sold California for $15M",       dur: 4, view: [[-128, 14], [-75, 48]] },
+  { cap: "Signed: February 2, 1848",              dur: 4, view: [[-104, 15.5], [-94, 23.5]] },
+  { cap: "525,000 square miles changed hands",    dur: 6, view: [[-125, 29.0], [-96, 43.5]] },
+  { cap: "Seven future US states",                dur: 5, view: [[-124.5, 30.8], [-101, 43.2]] },
+  { cap: "Under 5 cents an acre",                 dur: 4, view: [[-123, 31.5], [-102, 42.5]] },
+  { cap: "But rewind nine days",                  dur: 5, view: [[-125, 35], [-116, 41.5]] },
+  { cap: "Jan 24: gold at Sutter's Mill",         dur: 6, view: [[-122.4, 38.1], [-119.4, 39.5]] },
+  { cap: "Neither government knew yet",           dur: 5, view: [[-123, 14], [-72, 45]] },
+  { cap: "Washington confirmed it December 1848", dur: 5, view: [[-125, 25], [-70, 47]] },
+  { cap: "1852 alone: $81 million mined",         dur: 6, view: [[-125.5, 32], [-113.5, 42.5]] },
+  { cap: "One year, five times the price",        dur: 5, view: [[-126.5, 32], [-106, 42.5]] },
+  { cap: "Mexico sold a gold mine",               dur: 5, view: [[-127, 25.2], [-94, 45.2]] }
+];
+const TRANS = 1.5;   // camera move between beats, seconds
+const FILL = 0.6;    // accent fill, seconds
+const START = [];
+{ let s = 0; for (const b of BEATS) { START.push(s); s += b.dur; } }
+const TOTAL = START[START.length - 1] + BEATS[BEATS.length - 1].dur;
+const S = i => START[i];                          // beat start
+const A = i => START[i] + (i > 0 ? TRANS : 0);    // camera has arrived
+
+// ===========================================================================
+// PLACES  [longitude, latitude]
+// ===========================================================================
+// Mexican Cession, 1848, without the land Texas also claimed. Approximate,
+// traced along the treaty line; the west side runs out to sea and is clipped
+// to the real coast.
+const CESSION = [
+  [-128, 42], [-107.5, 42], [-107.5, 37.8],
+  [-106.9, 37.65], [-106.1, 37.45], [-105.85, 37.0], [-105.75, 36.6],
+  [-106.05, 36.05], [-106.45, 35.4], [-106.65, 35.0], [-106.85, 34.2],
+  [-107.2, 33.3], [-106.9, 32.6], [-106.7, 32.37],
+  [-108.2, 32.37], [-108.6, 32.95],
+  [-109.3, 32.85], [-109.9, 32.9], [-110.75, 33.0], [-111.4, 33.05],
+  [-112.3, 33.35], [-112.7, 32.95], [-113.6, 32.8], [-114.6, 32.73],
+  [-117.12, 32.53], [-128, 32.53]
+];
+// The new 1848 US-Mexico border, Pacific to Gulf (approximate).
+const BORDER_1848 = [
+  [-117.12, 32.53], [-114.6, 32.73], [-113.6, 32.8], [-112.7, 32.95],
+  [-112.3, 33.35], [-111.4, 33.05], [-110.75, 33.0], [-109.9, 32.9],
+  [-109.3, 32.85], [-108.6, 32.95], [-108.2, 32.37], [-106.7, 32.37],
+  [-106.49, 31.75], [-105.0, 30.7], [-104.4, 29.6], [-103.3, 29.0],
+  [-102.3, 29.8], [-101.0, 29.4], [-100.5, 28.7], [-99.5, 27.5],
+  [-98.8, 26.4], [-97.8, 26.05], [-97.15, 25.95]
+];
+const PLACES = {
+  guadalupe: { at: [-99.12, 19.48], name: "Guadalupe Hidalgo" },
+  mexicoCity:{ at: [-99.13, 19.43], name: "Mexico City" },
+  washington:{ at: [-77.04, 38.90], name: "Washington" },
+  coloma:    { at: [-120.89, 38.80], name: "Sutter's Mill" }
+};
+const STATES = [  // FIPS id, label, label position
+  ["06", "CA", [-119.6, 37.0]], ["32", "NV", [-116.9, 39.2]], ["49", "UT", [-111.6, 39.3]],
+  ["04", "AZ", [-111.7, 34.4]], ["35", "NM", [-106.1, 34.3]], ["08", "CO", [-105.5, 39.0]],
+  ["56", "WY", [-107.5, 43.0]]
+];
+const SEAS = [
+  { text: "PACIFIC  OCEAN",     at: [-125.0, 33.5] },
+  { text: "Gulf of California", at: [-110.95, 27.05], along: [[-113.6, 30.1], [-110.9, 27.0]], size: 15 },
+  { text: "GULF  OF  MEXICO",   at: [-91.0, 25.6] },
+  { text: "ATLANTIC  OCEAN",    at: [-68.0, 32.0] }
+];
+
+// ===========================================================================
+// helpers
+// ===========================================================================
+const W = 1920, H = 1080, FOCUS_Y = 470;   // camera aims above the caption
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const ease = d3.easeCubicInOut;
+const on  = (a, d = FILL) => ease(clamp01((t_ - a) / d));      // 0 -> 1 from time a
+const off = (a, d = 0.4)  => 1 - ease(clamp01((t_ - a) / d));  // 1 -> 0 from time a
+let t_ = 0;
+
+function densify(ring, step = 0.5, close = true) {
+  const out = [], n = ring.length;
+  for (let i = 0; i < (close ? n : n - 1); i++) {
+    const a = ring[i], b = ring[(i + 1) % n];
+    const k = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / step));
+    for (let j = 0; j < k; j++) out.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]);
+  }
+  out.push(close ? out[0] : ring[n - 1]);
+  return out;
+}
+// First fraction p of a line, measured along its length.
+function grow(coords, p) {
+  if (p <= 0) return null;
+  const seg = [], total = [0];
+  for (let i = 1; i < coords.length; i++) total.push(total[i - 1] + d3.geoDistance(coords[i - 1], coords[i]));
+  const target = total[total.length - 1] * Math.min(1, p);
+  for (let i = 0; i < coords.length; i++) {
+    if (total[i] <= target) { seg.push(coords[i]); continue; }
+    const f = (target - total[i - 1]) / (total[i] - total[i - 1]);
+    seg.push(d3.geoInterpolate(coords[i - 1], coords[i])(f));
+    break;
+  }
+  return { type: "LineString", coordinates: seg };
+}
+
+let cessionGeo = { type: "Polygon", coordinates: [densify(CESSION)] };
+if (d3.geoArea(cessionGeo) > 2 * Math.PI) cessionGeo.coordinates[0].reverse();
+const border1848 = densify(BORDER_1848, 0.25, false);
+const routeLine = (() => {
+  const f = d3.geoInterpolate(PLACES.coloma.at, PLACES.washington.at);
+  return d3.range(0, 1.0001, 0.01).map(f);
+})();
+
+// Base projection = the still frame's; the camera zooms relative to it.
+const base = d3.geoConicConformal().parallels([29, 45]).rotate([108, 0])
+  .fitExtent([[80, 80], [W - 80, H - 80]],
+    { type: "MultiPoint", coordinates: [[-127, 25.2], [-94, 25.2], [-127, 45.2], [-94, 45.2]] });
+const S0 = base.scale(), T0 = base.translate();
+const proj = d3.geoConicConformal().parallels([29, 45]).rotate([108, 0])
+  .clipExtent([[-40, -40], [W + 40, H + 40]]);
+const path = d3.geoPath(proj);
+
+// Camera for each beat: [centreX, centreY, visible width] in base-projection pixels.
+const CAMS = BEATS.map(b => {
+  const [[w0, s0], [e0, n0]] = b.view, pts = [];
+  for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++)
+    pts.push(base([w0 + (e0 - w0) * i / 8, s0 + (n0 - s0) * j / 8]));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const k = Math.min((W - 200) / (x1 - x0), (FOCUS_Y * 2 - 140) / (y1 - y0));
+  return [(x0 + x1) / 2, (y0 + y1) / 2, W / k];
+});
+const ZOOMS = CAMS.map((c, i) => i ? d3.interpolateZoom(CAMS[i - 1], c) : null);
+
+function setCamera([cx, cy, w]) {
+  const k = W / w;
+  proj.scale(S0 * k).translate([W / 2 + k * (T0[0] - cx), FOCUS_Y + k * (T0[1] - cy)]);
+}
+
+// ===========================================================================
+// static pieces built once
+// ===========================================================================
+const ticks = d3.select("#clock-ticks");
+for (let i = 0; i < 12; i++) {
+  const a = i * Math.PI / 6;
+  ticks.append("line")
+    .attr("x1", Math.sin(a) * 62).attr("y1", -Math.cos(a) * 62)
+    .attr("x2", Math.sin(a) * (i % 3 ? 68 : 72)).attr("y2", -Math.cos(a) * (i % 3 ? 68 : 72))
+    .attr("stroke", "#1a1a1a").attr("stroke-width", i % 3 ? 1.5 : 3);
+}
+const seaSel = d3.select("#sea-labels").selectAll("text").data(SEAS).join("text")
+  .attr("class", "sea").attr("text-anchor", "middle")
+  .style("font-size", d => (d.size || 22) + "px").text(d => d.text);
+const stateLabelSel = d3.select("#state-labels").selectAll("text").data(STATES).join("text")
+  .attr("class", "state-label halo").attr("text-anchor", "middle").text(d => d[1]);
+
+const pins = d3.select("#pins");
+function makePin(key, accent) {
+  const g = pins.append("g").attr("id", "pin-" + key);
+  g.append("circle").attr("class", "ring").attr("r", 16).attr("fill", "none")
+    .attr("stroke", "#1a1a1a").attr("stroke-width", 1.5);
+  g.append("circle").attr("r", 8).attr("fill", accent ? "#E0B93B" : "#1a1a1a")
+    .attr("stroke", "#1a1a1a").attr("stroke-width", 2);
+  g.append("text").attr("class", "pin-label halo").attr("x", 26).attr("y", 9).text(PLACES[key].name);
+  g.append("text").attr("class", "q halo").attr("x", -12).attr("y", -26).text("?");
+  return g;
+}
+const PIN = {
+  guadalupe: makePin("guadalupe", true),
+  mexicoCity: makePin("mexicoCity", false),
+  washington: makePin("washington", false),
+  coloma: makePin("coloma", true)
+};
+const placeLabel = d3.select("#place-label");
+placeLabel.append("text").attr("class", "place-name halo").attr("text-anchor", "middle").attr("y", 0).text("MEXICAN");
+placeLabel.append("text").attr("class", "place-name halo").attr("text-anchor", "middle").attr("y", 60).text("CESSION");
+placeLabel.append("line").attr("x1", -60).attr("x2", 60).attr("y1", 88).attr("y2", 88).attr("stroke", "#1a1a1a");
+placeLabel.append("text").attr("class", "place-sub halo").attr("text-anchor", "middle").attr("y", 130).text("1848");
+
+// Paper grain drawn on a canvas once (no image files): fine noise,
+// soft blotches and a light vignette, multiplied over the page.
+(function drawGrain() {
+  const c = document.getElementById("grain"), g = c.getContext("2d");
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * W, y = rnd() * H, r = 120 + rnd() * 380;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, `rgba(150,128,90,${0.05 + rnd() * 0.06})`);
+    grad.addColorStop(1, "rgba(150,128,90,0)");
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  }
+  const img = g.getImageData(0, 0, W, H), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = rnd();
+    const a = n < 0.5 ? n * 0.16 : 0;           // speckles, brown-grey
+    const r = d[i], gg = d[i + 1], b = d[i + 2], al = d[i + 3] / 255;
+    const outA = a + al * (1 - a);
+    d[i]     = outA ? (60 * a + r * al * (1 - a)) / outA : 0;
+    d[i + 1] = outA ? (52 * a + gg * al * (1 - a)) / outA : 0;
+    d[i + 2] = outA ? (36 * a + b * al * (1 - a)) / outA : 0;
+    d[i + 3] = outA * 255;
+  }
+  g.putImageData(img, 0, 0);
+  const v = g.createRadialGradient(W / 2, H / 2, H * 0.55, W / 2, H / 2, W * 0.62);
+  v.addColorStop(0, "rgba(90,74,42,0)"); v.addColorStop(1, "rgba(90,74,42,0.2)");
+  g.fillStyle = v; g.fillRect(0, 0, W, H);
+})();
+
+// ===========================================================================
+// RENDER: everything on screen is a function of time t (seconds).
+// ===========================================================================
+let LAND = null, STATE_GEO = null, CALI = null;
+let lastCaption = -1, lastCam = "";
+const GRATICULE = d3.geoGraticule().step([5, 5])();
+const fmtDate = d => d3.timeFormat("%b %-d, %Y")(d);
+
+function render(t) {
+  t_ = t = Math.max(0, Math.min(TOTAL, t));
+  let i = 0; while (i < BEATS.length - 1 && t >= START[i + 1]) i++;
+  const u = t - START[i];
+
+  // camera: 1.5 s smooth slide + zoom at the start of every beat after the first
+  setCamera(i > 0 && u < TRANS ? ZOOMS[i](ease(u / TRANS)) : CAMS[i]);
+
+  // map shapes: only re-projected when the camera has moved
+  const camKey = proj.scale().toFixed(3) + "," + proj.translate().map(v => v.toFixed(2));
+  if (camKey !== lastCam) {
+    const landD = path(LAND);
+    d3.select("#land").attr("d", landD);
+    d3.select("#coast").attr("d", landD);
+    d3.select("#land-clip-path").attr("d", landD);
+    d3.select("#graticule").attr("d", path(GRATICULE));
+    const cD = path(cessionGeo), kD = path(CALI);
+    d3.select("#cession-fill").attr("d", cD);
+    d3.select("#cession-edge").attr("d", cD);
+    d3.select("#cali-fill").attr("d", kD);
+    d3.select("#cali-edge").attr("d", kD);
+    d3.select("#states").attr("d", path(STATE_GEO));
+    lastCam = camKey;
+  }
+
+  // Mexican Cession: fills in beat 1, steps back while California leads, returns at the end
+  const cessionOp = on(0.4) * (1 - 0.65 * on(A(6)) * (1 - on(A(11))));
+  d3.select("#cession-fill").attr("fill-opacity", 0.85 * cessionOp);
+  d3.select("#cession-edge").attr("opacity", on(0.4));
+
+  // California fills when the gold is found
+  const caliOp = on(A(6)) * off(A(11), FILL);
+  d3.select("#cali-fill").attr("fill-opacity", 0.85 * caliOp);
+  d3.select("#cali-edge").attr("opacity", on(A(5)) * off(S(11)));
+
+  // seven future states (dashed borders), beats 4-5
+  const statesOp = on(A(3)) * off(S(5));
+  d3.select("#states").attr("opacity", statesOp);
+  stateLabelSel.attr("transform", d => `translate(${proj(d[2])})`).attr("opacity", statesOp);
+
+  // new 1848 border grows Pacific -> Gulf in beat 3, then stays
+  const bp = ease(clamp01((t - A(2)) / 2.5));
+  const bl = grow(border1848, bp);
+  d3.select("#border-1848").attr("d", bl ? path(bl) : null);
+
+  // news route Sutter's Mill -> Washington, dotted, grows in beat 9
+  const rp = ease(clamp01((t - A(8)) / 2.5));
+  const rl = grow(routeLine, rp);
+  d3.select("#route").attr("d", rl ? path(rl) : null).attr("opacity", off(S(9)));
+
+  // sea names
+  seaSel.attr("transform", d => {
+    const [x, y] = proj(d.at);
+    let r = 0;
+    if (d.along) { const [a, b] = d.along.map(proj); r = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; }
+    return `translate(${x},${y}) rotate(${r})`;
+  });
+
+  // pins
+  const pinState = {
+    guadalupe:  { op: on(A(1) - 0.3) * off(S(2)), q: 0 },
+    mexicoCity: { op: on(A(7) - 0.3) * off(S(8)), q: on(A(7) + 0.4) },
+    washington: { op: on(A(7) - 0.3) * off(S(9)), q: on(A(7) + 0.4) * off(S(8)) },
+    coloma:     { op: on(A(6) - 0.3) * off(S(11)), q: 0 }
+  };
+  for (const k in PIN) {
+    const [x, y] = proj(PLACES[k].at), s = pinState[k];
+    PIN[k].attr("transform", `translate(${x},${y})`).attr("opacity", s.op);
+    PIN[k].select(".q").attr("opacity", s.q);
+  }
+  PIN.mexicoCity.select(".pin-label").attr("x", -26).attr("text-anchor", "end");
+  // gold "flash" at Sutter's Mill: three pulses in beat 7
+  const fp = t - A(6);
+  const ring = PIN.coloma.select(".ring");
+  if (fp > 0 && fp < 3) {
+    const ph = (fp % 1);
+    ring.attr("r", 16 + ph * 46).attr("stroke-opacity", 1 - ph).attr("stroke", "#E0B93B").attr("stroke-width", 4);
+  } else {
+    ring.attr("r", 16).attr("stroke-opacity", 1).attr("stroke", "#1a1a1a").attr("stroke-width", 1.5);
+  }
+
+  // place name (beat 3 and the final beat)
+  const [lx, ly] = proj([-114.3, 38.9]);
+  placeLabel.attr("transform", `translate(${lx},${ly - 40})`)
+    .attr("opacity", Math.min(1, on(A(2) + 0.3) * off(S(3)) + on(A(11) + 0.3)));
+
+  // ---- props --------------------------------------------------------------
+  // coin: beat 1 ($15M), beat 5 (cents per acre), beat 10 (counts up to $81M)
+  const coinA = on(0.8, 0.5) * off(S(1));
+  const coinB = on(A(4) - 0.4, 0.5) * off(S(5));
+  const coinC = on(A(9) - 0.4, 0.5) * off(S(10));
+  const coinOp = Math.max(coinA, coinB, coinC);
+  let val = "", sub = "";
+  if (coinA > 0) { val = "$15M"; sub = "paid by the US"; }
+  if (coinB > 0) { val = "4.5¢"; sub = "per acre"; }
+  if (coinC > 0) { val = "$" + Math.round(81 * ease(clamp01((t - A(9) + 0.2) / 2.2))) + "M"; sub = "gold mined in 1852"; }
+  d3.select("#coin-val").text(val);
+  d3.select("#coin-sub").text(sub);
+  d3.select("#coin").attr("opacity", coinOp)
+    .attr("transform", `translate(1690,250) scale(${Math.max(0.01, coinOp)},1)`);  // flips in
+
+  // clock: beat 2 (signed), beats 6-7 (rewinds 9 days), beat 9 (December)
+  const clkA = on(S(1) + 0.4, 0.5) * off(S(2));
+  const clkB = on(S(5) + 0.4, 0.5) * off(S(7));
+  const clkC = on(S(8) + 0.4, 0.5) * off(S(9));
+  const signed = new Date(1848, 1, 2);
+  let hAng = 300 + t * 6, mAng = t * 72, date = "";
+  if (clkA > 0) date = fmtDate(signed);
+  if (clkB > 0) {
+    const p = ease(clamp01((t - A(5)) / 2.6));             // rewind
+    date = fmtDate(d3.timeDay.offset(signed, -Math.round(p * 9)));
+    hAng = 300 - p * 9 * 360; mAng = -p * 9 * 12 * 360 / 6;
+  }
+  if (clkC > 0) date = "Dec 1848";
+  const clkOp = Math.max(clkA, clkB, clkC);
+  d3.select("#clock").attr("opacity", clkOp);
+  d3.select("#hand-h").attr("transform", `rotate(${hAng})`);
+  d3.select("#hand-m").attr("transform", `rotate(${mAng})`);
+  d3.select("#clock-date").text(date);
+
+  // bar chart, beat 11
+  const barsOp = on(A(10) - 0.3, 0.3) * off(S(11));
+  const ga = ease(clamp01((t - A(10)) / 0.8)), gb = ease(clamp01((t - A(10) - 0.4) / 1.0));
+  const MAXH = 520, ha = MAXH * 15 / 81 * ga, hb = MAXH * gb;
+  d3.select("#bars").attr("opacity", barsOp);
+  d3.select("#bar-a").attr("y", 780 - ha).attr("height", ha);
+  d3.select("#bar-b").attr("y", 780 - hb).attr("height", hb);
+  d3.select("#bar-a-val").attr("y", 780 - ha - 16).attr("opacity", ga);
+  d3.select("#bar-b-val").attr("y", 780 - hb - 16).attr("opacity", gb);
+
+  // caption
+  if (i !== lastCaption) {
+    const txt = d3.select("#caption").text(BEATS[i].cap);
+    const w = txt.node().getComputedTextLength() + 90;
+    d3.select("#caption-plate").attr("x", 960 - w / 2).attr("width", w);
+    lastCaption = i;
+  }
+  const capOp = ease(clamp01(u / 0.35)) * (i < BEATS.length - 1 ? 1 - ease(clamp01((u - (BEATS[i].dur - 0.3)) / 0.3)) : 1);
+  d3.select("#caption-g").attr("opacity", capOp);
+
+  if (SHOW_TIME) d3.select("#timecode").text(`${t.toFixed(2)} s / ${TOTAL} s  ·  beat ${i + 1}`);
+}
+
+// ===========================================================================
+// playback: autoplays once. Click or Space = pause/resume, R = restart.
+// ?t=12.5 shows a single frame; ?debug shows a timecode.
+// ===========================================================================
+const params = new URLSearchParams(location.search);
+const SHOW_TIME = params.has("debug");
+let playing = false, startedAt = 0, pausedAt = 0;
+
+function tick(now) {
+  if (!playing) return;
+  const t = (now - startedAt) / 1000;
+  if (t >= TOTAL) { render(TOTAL); playing = false; pausedAt = 0; return; }
+  render(t);
+  requestAnimationFrame(tick);
+}
+function play(from = 0) { startedAt = performance.now() - from * 1000; playing = true; requestAnimationFrame(tick); }
+function toggle() {
+  if (playing) { playing = false; pausedAt = (performance.now() - startedAt) / 1000; }
+  else play(pausedAt >= TOTAL ? 0 : pausedAt);
+}
+document.getElementById("stage").addEventListener("click", toggle);
+addEventListener("keydown", e => {
+  if (e.code === "Space") { e.preventDefault(); toggle(); }
+  if (e.key === "r" || e.key === "R") { playing = false; pausedAt = 0; play(0); }
+});
+
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  document.getElementById("stage").style.transform = `scale(${s}) translate(${-W / 2}px, ${-H / 2}px)`;
+}
+addEventListener("resize", fit); fit();
+
+window.TOTAL = TOTAL;
+window.renderAt = render;
+
+Promise.all([
+  fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/land-50m.json").then(r => r.json()),
+  fetch("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json").then(r => r.json())
+]).then(([world, us]) => {
+  // keep only the land of the Americas: faster to redraw every frame
+  const all = topojson.feature(world, world.objects.land).features[0].geometry;
+  const polys = (all.type === "MultiPolygon" ? all.coordinates : [all.coordinates]).filter(p => {
+    const [[x0, y0], [x1, y1]] = d3.geoBounds({ type: "Polygon", coordinates: p });
+    return x0 <= x1 && x1 > -170 && x0 < -40 && y1 > -5 && y0 < 75;
+  });
+  LAND = { type: "MultiPolygon", coordinates: polys };
+
+  const states = topojson.feature(us, us.objects.states).features;
+  const keep = new Set(STATES.map(s => s[0]));
+  STATE_GEO = { type: "FeatureCollection", features: states.filter(f => keep.has(f.id)) };
+  CALI = states.find(f => f.id === "06");
+
+  document.body.dataset.ready = "1";
+  if (params.has("t")) render(parseFloat(params.get("t")) || 0);
+  else play(0);
+});
+</script>
+</body>
+</html>
