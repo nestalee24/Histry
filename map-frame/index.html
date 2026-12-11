@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mexican Cession, 1848 (still frame)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<style>
+  :root {
+    --paper: #ECE9E0;
+    --ink: #1a1a1a;
+    --accent: #E0B93B;
+  }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #111;
+    overflow: hidden;
+  }
+  /* The stage is always 1920x1080; it is scaled to fit the window. */
+  #stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1920px;
+    height: 1080px;
+    transform-origin: 0 0;
+    background: var(--paper);
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  svg { display: block; }
+  .graticule { fill: none; stroke: var(--ink); stroke-width: 0.4; stroke-opacity: 0.12; }
+  .land { fill: var(--paper); }
+  .coast { fill: none; stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; }
+  .place-fill { fill: var(--accent); fill-opacity: 0.85; }
+  .place-edge { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-dasharray: 6 4; }
+  .sea {
+    font-family: Georgia, serif;
+    font-style: italic;
+    font-size: 22px;
+    letter-spacing: 3px;
+    fill: var(--ink);
+    fill-opacity: 0.7;
+  }
+  .place-name {
+    font-family: Georgia, serif;
+    font-size: 50px;
+    letter-spacing: 9px;
+    fill: var(--ink);
+  }
+  .place-sub {
+    font-family: Georgia, serif;
+    font-style: italic;
+    font-size: 30px;
+    letter-spacing: 4px;
+    fill: var(--ink);
+  }
+  .frame { fill: none; stroke: var(--ink); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="map" width="1920" height="1080" viewBox="0 0 1920 1080">
+    <defs>
+      <!-- Paper grain: fine fractal noise, drawn with code, no image files. -->
+      <filter id="grain" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" seed="7" result="noise"/>
+        <feColorMatrix in="noise" type="matrix"
+          values="0 0 0 0 0.10
+                  0 0 0 0 0.09
+                  0 0 0 0 0.06
+                  0 0 0 0.55 0"/>
+      </filter>
+      <!-- Larger, softer blotches so the paper is not perfectly flat. -->
+      <filter id="mottle" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.004" numOctaves="2" seed="3" result="n"/>
+        <feColorMatrix in="n" type="matrix"
+          values="0 0 0 0 0.45
+                  0 0 0 0 0.40
+                  0 0 0 0 0.28
+                  0 0 0 0.9 -0.35"/>
+      </filter>
+      <radialGradient id="vignette" cx="50%" cy="50%" r="75%">
+        <stop offset="60%" stop-color="#5a4a2a" stop-opacity="0"/>
+        <stop offset="100%" stop-color="#5a4a2a" stop-opacity="0.18"/>
+      </radialGradient>
+      <clipPath id="land-clip"><path id="land-clip-path"/></clipPath>
+      <clipPath id="frame-clip"><rect x="46" y="46" width="1828" height="988"/></clipPath>
+    </defs>
+
+    <rect width="1920" height="1080" fill="#ECE9E0"/>
+    <g clip-path="url(#frame-clip)">
+      <g id="graticule"></g>
+      <g id="land"></g>
+      <g id="place" clip-path="url(#land-clip)"></g>
+      <g id="coast"></g>
+      <g id="place-edge"></g>
+      <g id="labels"></g>
+    </g>
+
+    <!-- Paper texture sits on top of everything, very lightly. -->
+    <rect width="1920" height="1080" filter="url(#mottle)" opacity="0.35" style="mix-blend-mode:multiply"/>
+    <rect width="1920" height="1080" filter="url(#grain)" opacity="0.22" style="mix-blend-mode:multiply"/>
+    <rect width="1920" height="1080" fill="url(#vignette)"/>
+
+    <!-- Thin ink frame -->
+    <rect class="frame" x="36" y="36" width="1848" height="1008" stroke-width="2"/>
+    <rect class="frame" x="46" y="46" width="1828" height="988" stroke-width="0.7"/>
+  </svg>
+</div>
+
+<script>
+// ---------------------------------------------------------------------------
+// The place: the Mexican Cession of 1848 (Treaty of Guadalupe Hidalgo),
+// not counting the land also claimed by Texas.
+// Boundary is APPROXIMATE, traced by hand along the 1848 treaty line:
+//   north: 42nd parallel; east: Rio Grande up to its source, then north
+//   (the edge of the Texas claim); south: Rio Grande, the southern line of
+//   New Mexico, the Gila River, then a straight line from the Gila-Colorado
+//   confluence to the Pacific just south of San Diego.
+// The west side runs out to sea and is clipped to the real coastline.
+// [longitude, latitude]
+// ---------------------------------------------------------------------------
+const PLACE = {
+  name: ["MEXICAN", "CESSION"],
+  sub: "1848",
+  labelAt: [-114.3, 38.9],
+  ring: [
+    [-128, 42], [-107.5, 42],                 // 42nd parallel
+    [-107.5, 37.8],                           // north to the Rio Grande's source
+    [-106.9, 37.65], [-106.1, 37.45], [-105.85, 37.0],
+    [-105.75, 36.6], [-106.05, 36.05], [-106.45, 35.4],
+    [-106.65, 35.0], [-106.85, 34.2], [-107.2, 33.3],
+    [-106.9, 32.6], [-106.7, 32.37],          // down the Rio Grande
+    [-108.2, 32.37],                          // southern line of New Mexico
+    [-108.6, 32.95],                          // up to the Gila
+    [-109.3, 32.85], [-109.9, 32.9], [-110.75, 33.0],
+    [-111.4, 33.05], [-112.3, 33.35], [-112.7, 32.95],
+    [-113.6, 32.8], [-114.6, 32.73],          // down the Gila to the Colorado
+    [-117.12, 32.53],                         // straight line to the Pacific
+    [-128, 32.53]                             // out to sea (clipped away)
+  ]
+};
+
+const SEAS = [
+  { text: "PACIFIC  OCEAN",     at: [-125.0, 33.5], rotate: 0 },
+  { text: "Gulf of California", at: [-110.95, 27.05], along: [[-113.6, 30.1], [-110.9, 27.0]], size: 15 },
+  { text: "GULF  OF  MEXICO",   at: [-93.4, 27.0],  rotate: 0 }
+];
+
+const W = 1920, H = 1080;
+const svg = d3.select("#map");
+
+// Add points along long edges so straight lines in degrees stay straight
+// in the projection (d3 otherwise draws great-circle arcs).
+function densify(ring, step = 0.5) {
+  const out = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / step));
+    for (let k = 0; k < n; k++) out.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+  }
+  out.push(out[0]);
+  return out;
+}
+
+let placeFeature = { type: "Feature", geometry: { type: "Polygon", coordinates: [densify(PLACE.ring)] } };
+// d3 wants the outer ring clockwise; if the area is more than half the globe, flip it.
+if (d3.geoArea(placeFeature) > 2 * Math.PI) placeFeature.geometry.coordinates[0].reverse();
+
+const projection = d3.geoConicConformal()
+  .parallels([29, 45])
+  .rotate([108, 0])
+  .fitExtent([[80, 80], [W - 80, H - 80]], {
+    type: "MultiPoint",
+    coordinates: [[-127, 25.2], [-94, 25.2], [-127, 45.2], [-94, 45.2]]
+  });
+const path = d3.geoPath(projection);
+
+fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/land-50m.json")
+  .then(r => r.json())
+  .then(world => {
+    const land = topojson.feature(world, world.objects.land);
+
+    d3.select("#graticule").append("path")
+      .attr("class", "graticule")
+      .attr("d", path(d3.geoGraticule().step([5, 5])()));
+
+    d3.select("#land").append("path").attr("class", "land").attr("d", path(land));
+    d3.select("#land-clip-path").attr("d", path(land));
+
+    d3.select("#place").append("path").attr("class", "place-fill").attr("d", path(placeFeature));
+
+    d3.select("#coast").append("path").attr("class", "coast").attr("d", path(land));
+
+    // Dashed ink edge of the place, only where it runs over land.
+    d3.select("#place-edge").attr("clip-path", "url(#land-clip)")
+      .append("path").attr("class", "place-edge").attr("d", path(placeFeature));
+
+    const labels = d3.select("#labels");
+    for (const s of SEAS) {
+      const [x, y] = projection(s.at);
+      let rot = s.rotate || 0;
+      if (s.along) {
+        const [a, b] = s.along.map(projection);
+        rot = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+      }
+      labels.append("text")
+        .attr("class", "sea")
+        .attr("text-anchor", "middle")
+        .attr("transform", `translate(${x},${y}) rotate(${rot})`)
+        .style("font-size", (s.size || 22) + "px")
+        .text(s.text);
+    }
+
+    const [lx, ly] = projection(PLACE.labelAt);
+    PLACE.name.forEach((line, i) =>
+      labels.append("text").attr("class", "place-name")
+        .attr("x", lx).attr("y", ly + i * 60).attr("text-anchor", "middle").text(line));
+    const ruleY = ly + (PLACE.name.length - 1) * 60 + 28;
+    labels.append("line")
+      .attr("x1", lx - 60).attr("x2", lx + 60)
+      .attr("y1", ruleY).attr("y2", ruleY)
+      .attr("stroke", "#1a1a1a").attr("stroke-width", 1);
+    labels.append("text").attr("class", "place-sub")
+      .attr("x", lx).attr("y", ruleY + 42).attr("text-anchor", "middle").text(PLACE.sub);
+
+    document.body.dataset.ready = "1";
+  });
+
+// Fit the 1920x1080 stage into any window without changing its layout.
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  document.getElementById("stage").style.transform =
+    `scale(${s}) translate(${-W / 2}px, ${-H / 2}px)`;
+}
+addEventListener("resize", fit);
+fit();
+</script>
+</body>
+</html>
