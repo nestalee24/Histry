@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mexico Sold a Gold Mine (map story)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&display=block" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<style>
+  :root { --paper: #ECE9E0; --ink: #1a1a1a; --accent: #E0B93B; }
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  body.rec, body.rec * { cursor: none !important; }
+  #stage {
+    position: absolute; left: 50%; top: 50%;
+    transform-origin: 0 0; background: var(--paper);
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  #stage svg, #stage canvas { position: absolute; left: 0; top: 0; display: block; }
+  #grain { pointer-events: none; mix-blend-mode: multiply; }
+
+  .graticule { fill: none; stroke: var(--ink); stroke-width: 0.4; stroke-opacity: 0.12; }
+  .land { fill: var(--paper); }
+  .coast { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; }
+  .fill { fill: var(--accent); }
+  .border { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 7 5; stroke-linejoin: round; }
+  .border.thin { stroke-width: 1.2; stroke-dasharray: 5 4; }
+  .border.heavy { stroke-width: 3; stroke-dasharray: 12 7; }
+  .route { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0.1 11; }
+
+  #stage text { font-family: Georgia, serif; fill: var(--ink); }
+  .sea { font-style: italic; letter-spacing: 3px; fill-opacity: 0.7; }
+  .halo { paint-order: stroke; stroke: var(--paper); stroke-linejoin: round; }
+  .marker {
+    font-family: "Permanent Marker", "Marker Felt", "Segoe Print", "Comic Sans MS", cursive !important;
+    paint-order: stroke; stroke: #FFFFFF; stroke-linejoin: round;
+  }
+
+  /* ---------- controls (hidden in Record mode) ---------- */
+  #ui {
+    position: fixed; top: 12px; right: 12px; width: 330px; max-height: calc(100% - 24px);
+    overflow: auto; background: #ECE9E0; color: #1a1a1a; border: 1.5px solid #1a1a1a;
+    font: 14px/1.35 Georgia, serif; padding: 12px 14px; box-shadow: 0 6px 18px rgba(0,0,0,.35);
+    z-index: 10;
+  }
+  #ui.collapsed > :not(.bar) { display: none; }
+  body.rec #ui, body.rec #uiShow { display: none !important; }
+  #ui h3 { margin: 10px 0 6px; font-size: 15px; }
+  #ui .bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #ui button, #ui .btn {
+    font: 14px Georgia, serif; background: #fff; border: 1.5px solid #1a1a1a; padding: 5px 9px;
+    cursor: pointer; color: #1a1a1a; text-decoration: none; display: inline-block;
+  }
+  #ui button.rec { background: #E0B93B; font-weight: bold; }
+  #ui button.on, #ui .btn.on { background: #1a1a1a; color: #ECE9E0; }
+  #ui label { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  #ui textarea { width: 100%; height: 150px; font: 12px/1.3 Menlo, Consolas, monospace; box-sizing: border-box; }
+  #ui table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  #ui td, #ui th { border-bottom: 1px solid #c9c4b5; padding: 2px 4px; text-align: left; vertical-align: top; }
+  #ui .note { font-size: 12px; font-style: italic; color: #444; }
+  #ui .err { color: #a00; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="map"></svg>
+  <canvas id="grain"></canvas>
+</div>
+
+<div id="ui">
+  <div class="bar">
+    <button id="bPlay">▶ Play</button>
+    <button id="bRestart">⟲ Restart</button>
+    <button id="bRecord" class="rec">● Record</button>
+    <button id="bCollapse" title="Hide this panel (H)">–</button>
+  </div>
+  <h3>Layout</h3>
+  <div class="bar">
+    <a class="btn" id="lWide" href="?layout=wide">Wide 1920×1080</a>
+    <a class="btn" id="lPhone" href="?layout=phone">Phone 1080×1920</a>
+  </div>
+  <h3>Options</h3>
+  <label><input type="checkbox" id="cSound"> Paper sounds (low volume)</label>
+  <label><input type="checkbox" id="cProgress"> Progress bar</label>
+  <div class="bar"><button id="bWav">Download paper sounds (.wav)</button></div>
+  <h3>Voice</h3>
+  <div class="note">Paste the start time of every sentence, one per line (seconds, or m:ss.s). Add a last line <b>END 63.2</b> for the end of the voice. Leave as is to use estimated times.</div>
+  <textarea id="tTimes" spellcheck="false"></textarea>
+  <div class="bar"><button id="bApply">Apply times</button><button id="bReset">Use estimates</button></div>
+  <div id="timesMsg" class="note"></div>
+  <label>Preview with your voice file: <input type="file" id="fVoice" accept="audio/*"></label>
+  <h3>Beats <span id="totalLen" class="note"></span></h3>
+  <table id="beatTable"></table>
+  <div class="note" style="margin-top:8px">Keys: Space play/pause · R restart · H hide panel · Esc leaves full screen</div>
+</div>
+
+<script>
+// ===========================================================================
+// 1. THE STORY
+// ===========================================================================
+// Voiceover, one sentence per entry. The number is the beat (1-12) that
+// starts on that sentence; null = the sentence continues the beat before.
+const SENTENCES = [
+  ["Mexico sold California for fifteen million dollars.", 1],
+  ["The treaty was signed on February second, 1848.", 2],
+  ["It ended a war.", null],
+  ["Mexico gave up about five hundred twenty-five thousand square miles.", 3],
+  ["Today that's California, Nevada and Utah, plus parts of four more states.", 4],
+  ["Do the math.", 5],
+  ["That's under five cents an acre.", null],
+  ["But rewind nine days, to a river in California.", 6],
+  ["January twenty-fourth, 1848.", 7],
+  ["A carpenter named James Marshall spots something shiny in the water at a sawmill.", null],
+  ["It's gold.", null],
+  ["Nobody at the treaty table knew.", 8],
+  ["Not Mexico.", null],
+  ["Not Washington.", null],
+  ["In December, President Polk confirmed it to Congress.", 9],
+  ["Then the world rushed in.", null],
+  ["By 1852, California mined about eighty-one million dollars of gold in one year.", 10],
+  ["One year of gold.", 11],
+  ["More than five times what America paid for all of it.", null],
+  ["Mexico sold a gold mine.", 12],
+  ["And the man who owned that sawmill?", null],
+  ["John Sutter.", null],
+  ["Gold hunters overran his land.", null],
+  ["He died in debt.", null]
+];
+// Captions and camera framing, [[west, south], [east, north]].
+// wide: true keeps the whole view in the phone layout (no extra zoom).
+const BEATS = [
+  { cap: "Mexico sold California for $15M",       view: [[-128, 14], [-75, 48]], wide: true },
+  { cap: "Signed: February 2, 1848",              view: [[-104, 15.5], [-94, 23.5]] },
+  { cap: "525,000 square miles changed hands",    view: [[-125, 29.0], [-96, 43.5]] },
+  { cap: "Seven future US states",                view: [[-124.5, 30.8], [-101, 43.2]] },
+  { cap: "Under 5 cents an acre",                 view: [[-123, 31.5], [-102, 42.5]] },
+  { cap: "But rewind nine days",                  view: [[-125, 35], [-116, 41.5]] },
+  { cap: "Jan 24: gold at Sutter's Mill",         view: [[-122.4, 38.1], [-119.4, 39.5]] },
+  { cap: "Neither government knew yet",           view: [[-123, 14], [-72, 45]], wide: true },
+  { cap: "Washington confirmed it December 1848", view: [[-125, 25], [-70, 47]], wide: true },
+  { cap: "1852 alone: $81 million mined",         view: [[-125.5, 32], [-113.5, 42.5]] },
+  { cap: "One year, five times the price",        view: [[-126.5, 32], [-106, 42.5]] },
+  { cap: "Mexico sold a gold mine",               view: [[-127, 25.2], [-94, 45.2]] }
+];
+
+// ===========================================================================
+// 2. LAYOUTS
+// ===========================================================================
+const params = new URLSearchParams(location.search);
+const LAYOUT = params.get("layout") === "phone" ? "phone" : "wide";
+const L = {
+  wide: {
+    W: 1920, H: 1080, mapRect: [[140, 190], [1860, 1010]], zoom: 1,
+    card: { x: 70, y: 64, maxW: 1000, font: 72, lineH: 86, padX: 40, padY: 30, rot: -1.2 },
+    prop: [1712, 236], cut: { align: "end", x: 1850, y: 440, sq: 82 },
+    bars: { x0: 1440, base: 870, maxH: 470, w: 130, gap: 70 },
+    fs: 1, progress: { x: 70, y: 1040, w: 1780, h: 12 }
+  },
+  phone: {
+    W: 1080, H: 1920, mapRect: [[50, 700], [1030, 1780]], zoom: 1.3,
+    card: { x: 50, y: 92, maxW: 980, font: 94, lineH: 112, padX: 44, padY: 36, rot: -1.2 },
+    prop: [912, 560], cut: { align: "start", x: 60, y: 500, sq: 96 },
+    bars: { x0: 590, base: 1730, maxH: 430, w: 150, gap: 70 },
+    fs: 1.35, progress: { x: 50, y: 1872, w: 980, h: 14 }
+  }
+}[LAYOUT];
+const W = L.W, H = L.H;
+const FX = (L.mapRect[0][0] + L.mapRect[1][0]) / 2, FY = (L.mapRect[0][1] + L.mapRect[1][1]) / 2;
+
+// ===========================================================================
+// 3. TIMING: beats start on their sentence
+// ===========================================================================
+const TRANS_MAX = 1.5, FILL = 0.6, POP = 0.25;
+const BEAT_FIRST = [];  // sentence index each beat starts on
+SENTENCES.forEach(([, b], k) => { if (b) BEAT_FIRST[b - 1] = k; });
+
+function spokenWords(s) {   // years read as three words ("eighteen forty-eight")
+  return s.replace(/\b1[89]\d\d\b/g, "a b c").trim().split(/\s+/).length;
+}
+function estimateTimes() {
+  let t = 0.2; const out = [];
+  for (const [s] of SENTENCES) { out.push(+t.toFixed(2)); t += spokenWords(s) / 2.75 + 0.25; }
+  return { starts: out, end: +(t + 1.2).toFixed(2), estimated: true };
+}
+function parseTimes(text) {
+  const starts = []; let end = null;
+  for (const raw of text.split(/\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    const isEnd = /^end\b/i.test(line);
+    const m = line.replace(/^end\s*/i, "").match(/^(?:(\d+):)?(?:(\d+):)?(\d+(?:[.,]\d+)?)/);
+    if (!m) continue;
+    const parts = [m[1], m[2], m[3]].filter(v => v !== undefined);
+    let secs = 0; for (const p of parts) secs = secs * 60 + parseFloat(p.replace(",", "."));
+    if (isEnd) end = secs; else starts.push(secs);
+  }
+  return { starts, end };
+}
+
+let TIMING, START, TOTAL, TR;
+function setTiming(timing) {
+  TIMING = timing;
+  const T = timing.starts;
+  START = BEATS.map((_, i) => i === 0 ? 0 : T[BEAT_FIRST[i]]);
+  const lastS = T[T.length - 1];
+  const tail = spokenWords(SENTENCES[SENTENCES.length - 1][0]) / 2.6 + 1.2;
+  TOTAL = Math.max(timing.end || lastS + tail, START[11] + 3);
+  TR = BEATS.map((_, i) => {
+    const dur = (i < 11 ? START[i + 1] : TOTAL) - START[i];
+    return i === 0 ? 0 : Math.min(TRANS_MAX, dur * 0.45);
+  });
+}
+const S = i => START[i];
+const A = i => START[i] + TR[i];        // camera has arrived
+const Tk = k => TIMING.starts[k];       // sentence k starts
+const beatEnd = i => (i < 11 ? START[i + 1] : TOTAL);
+
+// ===========================================================================
+// 4. PLACES [longitude, latitude]
+// ===========================================================================
+const CESSION = [
+  [-128, 42], [-107.5, 42], [-107.5, 37.8],
+  [-106.9, 37.65], [-106.1, 37.45], [-105.85, 37.0], [-105.75, 36.6],
+  [-106.05, 36.05], [-106.45, 35.4], [-106.65, 35.0], [-106.85, 34.2],
+  [-107.2, 33.3], [-106.9, 32.6], [-106.7, 32.37], [-108.2, 32.37], [-108.6, 32.95],
+  [-109.3, 32.85], [-109.9, 32.9], [-110.75, 33.0], [-111.4, 33.05],
+  [-112.3, 33.35], [-112.7, 32.95], [-113.6, 32.8], [-114.6, 32.73],
+  [-117.12, 32.53], [-128, 32.53]
+];
+const BORDER_1848 = [
+  [-117.12, 32.53], [-114.6, 32.73], [-113.6, 32.8], [-112.7, 32.95],
+  [-112.3, 33.35], [-111.4, 33.05], [-110.75, 33.0], [-109.9, 32.9],
+  [-109.3, 32.85], [-108.6, 32.95], [-108.2, 32.37], [-106.7, 32.37],
+  [-106.49, 31.75], [-105.0, 30.7], [-104.4, 29.6], [-103.3, 29.0],
+  [-102.3, 29.8], [-101.0, 29.4], [-100.5, 28.7], [-99.5, 27.5],
+  [-98.8, 26.4], [-97.8, 26.05], [-97.15, 25.95]
+];
+const PLACES = {
+  guadalupe:  { at: [-99.12, 19.48], name: "Guadalupe Hidalgo", accent: true },
+  mexicoCity: { at: [-99.13, 19.43], name: "Mexico City", left: true },
+  washington: { at: [-77.04, 38.90], name: "Washington", left: LAYOUT === "phone" },
+  coloma:     { at: [-120.89, 38.80], name: "Sutter's Mill", accent: true }
+};
+const STATES = [
+  ["06", "CA", [-119.6, 37.0]], ["32", "NV", [-116.9, 39.2]], ["49", "UT", [-111.6, 39.3]],
+  ["04", "AZ", [-111.7, 34.4]], ["35", "NM", [-106.1, 34.3]], ["08", "CO", [-105.5, 39.0]],
+  ["56", "WY", [-107.5, 43.0]]
+];
+const SEAS = [
+  { text: "PACIFIC  OCEAN",     at: [-125.0, 33.5] },
+  { text: "Gulf of California", at: [-110.95, 27.05], along: [[-113.6, 30.1], [-110.9, 27.0]], size: 17 },
+  { text: "GULF  OF  MEXICO",   at: [-91.0, 25.6] },
+  { text: "ATLANTIC  OCEAN",    at: [-68.0, 32.0] }
+];
+
+// Cut-out numbers (prices and years). "|" starts a new row.
+function cutouts() {
+  return [
+    { text: "$15M",          t0: 0.6,        t1: S(1) },
+    { text: "FEB 2|1848",    t0: A(1),       t1: S(2) },
+    { text: "525,000|SQ MI", t0: A(2) + 0.2, t1: S(3) },
+    { text: "4.5¢|AN ACRE",  t0: Tk(6),      t1: S(5) },
+    { text: "-9 DAYS",       t0: A(5),       t1: S(6) },
+    { text: "JAN 24|1848",   t0: A(6),       t1: S(7) },
+    { text: "DEC|1848",      t0: A(8),       t1: S(9), wide: { y: 660 } },
+    { text: "$81M|1852",     t0: A(9) + 0.2, t1: S(10) },
+    { text: "5×",            t0: Tk(18),     t1: S(11), wide: { x: 1390, y: 560 } }
+  ];
+}
+// Handwritten marker notes, pinned to the map.
+function notes() {
+  return [
+    { text: "SOLD!",        at: [-115.5, 37.5], rot: -11, size: 120, t0: 0.9,          t1: S(1) },
+    { text: "war over",     at: [-96.6, 21.6],  rot: 7,   size: 64,  t0: Tk(2),        t1: S(2) },
+    { text: "per acre!",    at: [-110.2, 35.3], rot: -8,  size: 70,  t0: Tk(6) + 0.4,  t1: S(5) },
+    { text: "GOLD!",        at: [-120.25, 39.2], rot: -12, size: 110, t0: Tk(10),      t1: S(7) },
+    { text: "GOLD RUSH!",   at: [-114.5, 35.4], rot: -9,  size: 80,  t0: Tk(15),       t1: S(9) },
+    { text: "SOLD!",        at: [-109.8, 34.6], rot: -12, size: 110, t0: A(11) + 0.1,  t1: Infinity },
+    { text: "John Sutter",  at: [-120.2, 40.6], rot: -6,  size: 60,  t0: Tk(21),       t1: Infinity, phone: { at: [-114.5, 44.6] } },
+    { text: "died in debt", at: [-123.8, 36.0], rot: 7,   size: 66,  t0: Tk(23),       t1: Infinity, phone: { at: [-114.5, 30.7] } }
+  ];
+}
+
+// ===========================================================================
+// 5. HELPERS
+// ===========================================================================
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const ease = d3.easeCubicInOut;
+const backOut = d3.easeBackOut.overshoot(2.4);
+let t_ = 0;
+const on  = (a, d = FILL) => ease(clamp01((t_ - a) / d));
+const off = (a, d = 0.3)  => 1 - ease(clamp01((t_ - a) / d));
+
+// A piece of paper popping in over 0.25 s with a tiny shake.
+function pop(t0, t1 = Infinity, out = 0.2) {
+  if (t_ < t0) return null;
+  const leave = t_ >= t1 ? 1 - clamp01((t_ - t1) / out) : 1;
+  if (leave <= 0) return null;
+  const d = t_ - t0, p = clamp01(d / POP);
+  const s = p < 1 ? 0.55 + 0.45 * backOut(p) : 1;
+  const shake = p < 1 ? Math.sin(p * Math.PI * 5) * (1 - p) : 0;
+  return { o: clamp01(d / 0.06) * leave, s, r: shake * 4, dx: shake * 4 };
+}
+function popTransform(p, x, y, rot = 0) {
+  return `translate(${x + p.dx},${y}) rotate(${rot + p.r}) scale(${p.s})`;
+}
+function rng(seed) { let s = seed >>> 0 || 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+
+function densify(ring, step = 0.5, close = true) {
+  const out = [], n = ring.length;
+  for (let i = 0; i < (close ? n : n - 1); i++) {
+    const a = ring[i], b = ring[(i + 1) % n];
+    const k = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / step));
+    for (let j = 0; j < k; j++) out.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]);
+  }
+  out.push(close ? out[0] : ring[n - 1]);
+  return out;
+}
+function grow(coords, p) {
+  if (p <= 0) return null;
+  const seg = [], total = [0];
+  for (let i = 1; i < coords.length; i++) total.push(total[i - 1] + d3.geoDistance(coords[i - 1], coords[i]));
+  const target = total[total.length - 1] * Math.min(1, p);
+  for (let i = 0; i < coords.length; i++) {
+    if (total[i] <= target) { seg.push(coords[i]); continue; }
+    const f = (target - total[i - 1]) / (total[i] - total[i - 1]);
+    seg.push(d3.geoInterpolate(coords[i - 1], coords[i])(f));
+    break;
+  }
+  return { type: "LineString", coordinates: seg };
+}
+const measureCtx = document.createElement("canvas").getContext("2d");
+function textWidth(str, px, style = "") { measureCtx.font = `${style} ${px}px Georgia, "Times New Roman", serif`; return measureCtx.measureText(str).width * 1.03; }
+
+let cessionGeo = { type: "Polygon", coordinates: [densify(CESSION)] };
+if (d3.geoArea(cessionGeo) > 2 * Math.PI) cessionGeo.coordinates[0].reverse();
+const border1848 = densify(BORDER_1848, 0.25, false);
+const routeLine = d3.range(0, 1.0001, 0.01).map(d3.geoInterpolate(PLACES.coloma.at, PLACES.washington.at));
+
+// ===========================================================================
+// 6. CAMERA
+// ===========================================================================
+const base = d3.geoConicConformal().parallels([29, 45]).rotate([108, 0])
+  .fitExtent([[0, 0], [W, H]], { type: "MultiPoint", coordinates: [[-127, 25], [-94, 25], [-127, 45], [-94, 45]] });
+const S0 = base.scale(), T0 = base.translate();
+const proj = d3.geoConicConformal().parallels([29, 45]).rotate([108, 0]).clipExtent([[-60, -60], [W + 60, H + 60]]);
+const path = d3.geoPath(proj);
+const RW = L.mapRect[1][0] - L.mapRect[0][0], RH = L.mapRect[1][1] - L.mapRect[0][1];
+const CAMS = BEATS.map(b => {
+  const [[w0, s0], [e0, n0]] = b.view, pts = [];
+  for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) pts.push(base([w0 + (e0 - w0) * i / 8, s0 + (n0 - s0) * j / 8]));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const k = Math.min(RW / (x1 - x0), RH / (y1 - y0)) * (b.wide ? 1 : L.zoom);
+  return [(x0 + x1) / 2, (y0 + y1) / 2, W / k];
+});
+const ZOOMS = CAMS.map((c, i) => i ? d3.interpolateZoom(CAMS[i - 1], c) : null);
+function setCamera([cx, cy, w]) {
+  const k = W / w;
+  proj.scale(S0 * k).translate([FX + k * (T0[0] - cx), FY + k * (T0[1] - cy)]);
+}
+
+// ===========================================================================
+// 7. BUILD THE SVG
+// ===========================================================================
+const stage = document.getElementById("stage");
+stage.style.width = W + "px"; stage.style.height = H + "px";
+const svg = d3.select("#map").attr("width", W).attr("height", H).attr("viewBox", `0 0 ${W} ${H}`);
+const grainCanvas = document.getElementById("grain"); grainCanvas.width = W; grainCanvas.height = H;
+
+const defs = svg.append("defs");
+defs.append("clipPath").attr("id", "land-clip").append("path").attr("id", "land-clip-path");
+defs.append("clipPath").attr("id", "frame-clip").append("rect").attr("x", 46).attr("y", 46).attr("width", W - 92).attr("height", H - 92);
+defs.append("filter").attr("id", "shadow").attr("x", "-30%").attr("y", "-30%").attr("width", "160%").attr("height", "170%")
+  .append("feDropShadow").attr("dx", 0).attr("dy", 7).attr("stdDeviation", 9).attr("flood-color", "#3a2e18").attr("flood-opacity", 0.32);
+defs.append("filter").attr("id", "shadow-s").attr("x", "-30%").attr("y", "-30%").attr("width", "160%").attr("height", "170%")
+  .append("feDropShadow").attr("dx", 0).attr("dy", 3).attr("stdDeviation", 3).attr("flood-color", "#3a2e18").attr("flood-opacity", 0.35);
+{ // marker ink: slightly rough edges
+  const f = defs.append("filter").attr("id", "rough");
+  f.append("feTurbulence").attr("type", "fractalNoise").attr("baseFrequency", 0.9).attr("numOctaves", 1).attr("seed", 4).attr("result", "n");
+  f.append("feDisplacementMap").attr("in", "SourceGraphic").attr("in2", "n").attr("scale", 2.2);
+}
+
+svg.append("rect").attr("width", W).attr("height", H).attr("fill", "#ECE9E0");
+const world = svg.append("g").attr("clip-path", "url(#frame-clip)");
+const g = {};
+g.graticule = world.append("path").attr("class", "graticule");
+g.land = world.append("path").attr("class", "land");
+const fills = world.append("g").attr("clip-path", "url(#land-clip)");
+g.cessionFill = fills.append("path").attr("class", "fill");
+g.caliFill = fills.append("path").attr("class", "fill");
+g.coast = world.append("path").attr("class", "coast");
+g.cessionEdge = world.append("g").attr("clip-path", "url(#land-clip)").append("path").attr("class", "border");
+g.states = world.append("path").attr("class", "border thin");
+g.caliEdge = world.append("path").attr("class", "border");
+g.border = world.append("path").attr("class", "border heavy");
+g.route = world.append("path").attr("class", "route");
+g.seas = world.append("g");
+g.stateLabels = world.append("g");
+g.placeLabel = world.append("g");
+g.pins = world.append("g");
+g.notes = world.append("g");
+g.props = world.append("g");
+g.cuts = world.append("g");
+g.card = world.append("g");
+g.progress = svg.append("g");
+svg.append("rect").attr("class", "frame").attr("x", 36).attr("y", 36).attr("width", W - 72).attr("height", H - 72)
+  .attr("fill", "none").attr("stroke", "#1a1a1a").attr("stroke-width", 2);
+svg.append("rect").attr("x", 46).attr("y", 46).attr("width", W - 92).attr("height", H - 92)
+  .attr("fill", "none").attr("stroke", "#1a1a1a").attr("stroke-width", 0.7);
+
+const fs = L.fs;
+const seaSel = g.seas.selectAll("text").data(SEAS).join("text").attr("class", "sea").attr("text-anchor", "middle")
+  .style("font-size", d => (d.size || 24) * fs + "px").text(d => d.text);
+const stateLabelSel = g.stateLabels.selectAll("text").data(STATES).join("text")
+  .attr("class", "halo").attr("text-anchor", "middle").attr("stroke-width", 7)
+  .style("font-size", 30 * fs + "px").style("letter-spacing", "3px").text(d => d[1]);
+
+// place name
+g.placeLabel.append("text").attr("class", "halo").attr("stroke-width", 9).attr("text-anchor", "middle").attr("y", 0)
+  .style("font-size", 54 * fs + "px").style("letter-spacing", "9px").text("MEXICAN");
+g.placeLabel.append("text").attr("class", "halo").attr("stroke-width", 9).attr("text-anchor", "middle").attr("y", 64 * fs)
+  .style("font-size", 54 * fs + "px").style("letter-spacing", "9px").text("CESSION");
+
+// pins
+const PIN = {};
+for (const k in PLACES) {
+  const p = PLACES[k];
+  const pin = g.pins.append("g");
+  pin.append("circle").attr("class", "ring").attr("r", 18 * fs).attr("fill", "none").attr("stroke", "#1a1a1a").attr("stroke-width", 2);
+  pin.append("circle").attr("r", 10 * fs).attr("fill", p.accent ? "#E0B93B" : "#1a1a1a").attr("stroke", "#1a1a1a").attr("stroke-width", 2.5);
+  pin.append("text").attr("class", "halo").attr("stroke-width", 7)
+    .attr("x", (p.left ? -30 : 30) * fs).attr("y", 11 * fs).attr("text-anchor", p.left ? "end" : "start")
+    .style("font-size", 34 * fs + "px").text(p.name);
+  pin.append("text").attr("class", "q halo").attr("stroke-width", 7).attr("x", -14 * fs).attr("y", -32 * fs)
+    .style("font-size", 70 * fs + "px").style("font-style", "italic").text("?");
+  PIN[k] = pin;
+}
+
+// coin
+const coin = g.props.append("g");
+coin.append("circle").attr("r", 86).attr("fill", "#E0B93B").attr("stroke", "#1a1a1a").attr("stroke-width", 3).attr("filter", "url(#shadow-s)");
+coin.append("circle").attr("r", 70).attr("fill", "none").attr("stroke", "#1a1a1a").attr("stroke-width", 1.4).attr("stroke-dasharray", "2 6");
+coin.append("text").attr("text-anchor", "middle").attr("y", 34).style("font-size", "100px").style("font-weight", "bold").text("$");
+// clock
+const clock = g.props.append("g");
+clock.append("circle").attr("r", 84).attr("fill", "#FFFFFF").attr("stroke", "#1a1a1a").attr("stroke-width", 3).attr("filter", "url(#shadow-s)");
+clock.append("circle").attr("r", 74).attr("fill", "none").attr("stroke", "#1a1a1a").attr("stroke-width", 0.9);
+for (let i = 0; i < 12; i++) {
+  const a = i * Math.PI / 6, r1 = 64, r2 = i % 3 ? 70 : 74;
+  clock.append("line").attr("x1", Math.sin(a) * r1).attr("y1", -Math.cos(a) * r1)
+    .attr("x2", Math.sin(a) * r2).attr("y2", -Math.cos(a) * r2).attr("stroke", "#1a1a1a").attr("stroke-width", i % 3 ? 1.6 : 3.2);
+}
+const handH = clock.append("line").attr("y1", 8).attr("y2", -40).attr("stroke", "#1a1a1a").attr("stroke-width", 6).attr("stroke-linecap", "round");
+const handM = clock.append("line").attr("y1", 10).attr("y2", -62).attr("stroke", "#1a1a1a").attr("stroke-width", 3).attr("stroke-linecap", "round");
+clock.append("circle").attr("r", 7).attr("fill", "#E0B93B").attr("stroke", "#1a1a1a").attr("stroke-width", 2);
+const clockDate = clock.append("text").attr("class", "halo").attr("stroke-width", 8).attr("text-anchor", "middle").attr("y", 140)
+  .style("font-size", "44px").style("font-weight", "bold");
+// bars
+const bars = g.props.append("g");
+const B = L.bars, bx = [B.x0, B.x0 + B.w + B.gap];
+bars.append("line").attr("x1", bx[0] - 30).attr("x2", bx[1] + B.w + 30).attr("y1", B.base).attr("y2", B.base).attr("stroke", "#1a1a1a").attr("stroke-width", 3);
+const barA = bars.append("rect").attr("x", bx[0]).attr("width", B.w).attr("fill", "#FFFFFF").attr("stroke", "#1a1a1a").attr("stroke-width", 2.5).attr("filter", "url(#shadow-s)");
+const barB = bars.append("rect").attr("x", bx[1]).attr("width", B.w).attr("fill", "#E0B93B").attr("stroke", "#1a1a1a").attr("stroke-width", 2.5).attr("filter", "url(#shadow-s)");
+const barALabel = bars.append("text").attr("class", "halo").attr("stroke-width", 8).attr("x", bx[0] + B.w / 2).attr("text-anchor", "middle").style("font-size", 46 * fs + "px").style("font-weight", "bold").text("$15M");
+const barBLabel = bars.append("text").attr("class", "halo").attr("stroke-width", 8).attr("x", bx[1] + B.w / 2).attr("text-anchor", "middle").style("font-size", 46 * fs + "px").style("font-weight", "bold").text("$81M");
+bars.append("text").attr("class", "halo").attr("stroke-width", 7).attr("x", bx[0] + B.w / 2).attr("y", B.base + 40 * fs).attr("text-anchor", "middle").style("font-size", 28 * fs + "px").style("font-style", "italic").text("paid, 1848");
+bars.append("text").attr("class", "halo").attr("stroke-width", 7).attr("x", bx[1] + B.w / 2).attr("y", B.base + 40 * fs).attr("text-anchor", "middle").style("font-size", 28 * fs + "px").style("font-style", "italic").text("mined, 1852");
+
+// progress bar
+const PB = L.progress;
+g.progress.append("rect").attr("x", PB.x).attr("y", PB.y - PB.h / 2).attr("width", PB.w).attr("height", PB.h).attr("fill", "#FFFFFF").attr("stroke", "#1a1a1a").attr("stroke-width", 1.5);
+const progFill = g.progress.append("rect").attr("x", PB.x).attr("y", PB.y - PB.h / 2).attr("height", PB.h).attr("fill", "#E0B93B").attr("stroke", "#1a1a1a").attr("stroke-width", 1.5);
+
+// ---- pieces that depend on timing: cards, cut-outs, notes (rebuilt when times change)
+let CARDS = [], CUTS = [], NOTES = [], EVENTS = [];
+function buildTimed() {
+  g.card.selectAll("*").remove(); g.cuts.selectAll("*").remove(); g.notes.selectAll("*").remove();
+  const C = L.card;
+  // caption cards with words laid out in lines
+  CARDS = BEATS.map((b, i) => {
+    const maxW = Math.min(C.maxW, W - 2 * C.x - 2 * C.padX - 20);
+    const words = b.cap.split(" "), space = textWidth(" ", C.font);
+    const lines = [[]]; let lw = 0;
+    for (const w of words) {
+      const ww = textWidth(w, C.font);
+      if (lines[lines.length - 1].length && lw + space + ww > maxW) { lines.push([]); lw = 0; }
+      const line = lines[lines.length - 1];
+      line.push({ w, ww, x: lw + (line.length ? space : 0) });
+      lw = line[line.length - 1].x + ww;
+    }
+    const width = Math.max(...lines.map(l => l[l.length - 1].x + l[l.length - 1].ww)) + C.padX * 2;
+    const height = lines.length * C.lineH + C.padY * 2 - (C.lineH - C.font) + 8;
+    const node = g.card.append("g").style("display", "none");
+    node.append("rect").attr("width", width).attr("height", height).attr("fill", "#FFFFFF").attr("filter", "url(#shadow)");
+    // a strip of tape
+    node.append("rect").attr("x", width / 2 - 70).attr("y", -16).attr("width", 140).attr("height", 34)
+      .attr("fill", "#F4EFD9").attr("fill-opacity", 0.85).attr("transform", `rotate(2.5 ${width / 2} 0)`);
+    const t0 = i === 0 ? 0.05 : S(i) + 0.16;   // previous card leaves first
+    const wordNodes = [];
+    let n = 0;
+    lines.forEach((line, li) => line.forEach(o => {
+      const tn = node.append("text").attr("text-anchor", "middle").style("font-size", C.font + "px").text(o.w);
+      wordNodes.push({ node: tn, cx: C.padX + o.x + o.ww / 2, cy: C.padY + C.font * 0.82 + li * C.lineH, t: t0 + 0.12 + n * 0.12 });
+      n++;
+    }));
+    return { node, width, height, t0, t1: beatEnd(i), words: wordNodes, bottom: C.y + height };
+  });
+
+  // cut-out letters
+  const R = rng(1848);
+  CUTS = cutouts().map((c, ci) => {
+    const beat = BEATS.findIndex((_, i) => c.t0 >= S(i) && c.t0 < beatEnd(i));
+    const sq = L.cut.sq, rows = c.text.split("|");
+    const over = c[LAYOUT] || {}, cutX = over.x ?? L.cut.x;
+    let y = over.y ?? L.cut.y;
+    if (L.cut.align === "start") y = Math.max(y, CARDS[Math.max(0, beat)].bottom + sq * 0.85);
+    const chars = [];
+    let prevBlack = null, run = 0, n = 0;
+    rows.forEach((row, ri) => {
+      const ws = [...row].map(ch => ch === " " ? sq * 0.35 : /[.,]/.test(ch) ? sq * 0.6 : sq);
+      const total = ws.reduce((a, b) => a + b, 0) + (ws.length - 1) * sq * 0.1;
+      let x = L.cut.align === "end" ? cutX - total : cutX;
+      [...row].forEach((ch, j) => {
+        const w = ws[j];
+        if (ch !== " ") {
+          let black = R() < 0.5;
+          if (black === prevBlack) { run++; if (run >= 2) { black = !black; run = 0; } } else run = 0;
+          prevBlack = black;
+          const tilt = (2 + R() * 4) * (R() < 0.5 ? -1 : 1);
+          const node = g.cuts.append("g").style("display", "none");
+          node.append("rect").attr("x", -w / 2).attr("y", -sq / 2).attr("width", w).attr("height", sq)
+            .attr("fill", black ? "#1a1a1a" : "#E0B93B").attr("filter", "url(#shadow-s)");
+          node.append("text").attr("text-anchor", "middle").attr("y", sq * 0.26)
+            .style("font-size", sq * 0.74 + "px").style("font-weight", "bold")
+            .style("fill", black ? "#FFFFFF" : "#1a1a1a").text(ch);
+          chars.push({ node, x: x + w / 2, y: y + ri * sq * 1.18 + (R() - 0.5) * 8, tilt, t: c.t0 + n * 0.07 });
+          n++;
+        }
+        x += w + sq * 0.1;
+      });
+    });
+    return { ...c, chars };
+  });
+
+  // marker notes
+  NOTES = notes().map(n => {
+    const node = g.notes.append("g").style("display", "none");
+    node.append("text").attr("class", "marker").attr("text-anchor", "middle").attr("filter", "url(#rough)")
+      .attr("stroke-width", 10 * fs).style("font-size", n.size * fs + "px").text(n.text);
+    return { ...n, ...(n[LAYOUT] || {}), node };
+  });
+
+  // sound cues: one per piece that appears
+  EVENTS = [];
+  for (let i = 1; i < BEATS.length; i++) EVENTS.push({ t: S(i), kind: "swish" });
+  for (const c of CARDS) { EVENTS.push({ t: c.t0, kind: "pop" }); for (const w of c.words) EVENTS.push({ t: w.t, kind: "tick", v: 0.6 }); }
+  for (const c of CUTS) for (const ch of c.chars) EVENTS.push({ t: ch.t, kind: "tick", v: 1 });
+  for (const n of NOTES) EVENTS.push({ t: n.t0, kind: "marker" });
+  for (const [t] of PROP_TIMES()) EVENTS.push({ t, kind: "pop", v: 0.8 });
+  for (const t of PIN_TIMES()) EVENTS.push({ t, kind: "pop", v: 0.5 });
+  EVENTS = EVENTS.filter(e => e.t >= 0 && e.t < TOTAL).sort((a, b) => a.t - b.t);
+}
+const PROP_TIMES = () => [
+  [0.3, S(1), "coin"], [A(4), S(5), "coin"], [A(9), S(10), "coin"],
+  [S(1) + 0.3, S(2), "clock"], [S(5) + 0.2, S(7), "clock"], [S(8) + 0.3, S(9), "clock"],
+  [A(10) - 0.2, S(11), "bars"]
+];
+const PIN_TIMES = () => [A(1) - 0.2, A(7) - 0.2, A(7) - 0.1, A(6) - 0.2, Tk(20), A(11) + 0.5];
+
+// paper grain, drawn once
+(function drawGrain() {
+  const c = grainCanvas.getContext("2d"), rnd = rng(7);
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * W, y = rnd() * H, r = 120 + rnd() * 380;
+    const gr = c.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(150,128,90,${0.05 + rnd() * 0.06})`); gr.addColorStop(1, "rgba(150,128,90,0)");
+    c.fillStyle = gr; c.fillRect(0, 0, W, H);
+  }
+  const img = c.getImageData(0, 0, W, H), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = rnd(), a = n < 0.5 ? n * 0.16 : 0, al = d[i + 3] / 255, oa = a + al * (1 - a);
+    if (!oa) continue;
+    d[i] = (60 * a + d[i] * al * (1 - a)) / oa; d[i + 1] = (52 * a + d[i + 1] * al * (1 - a)) / oa;
+    d[i + 2] = (36 * a + d[i + 2] * al * (1 - a)) / oa; d[i + 3] = oa * 255;
+  }
+  c.putImageData(img, 0, 0);
+  const v = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.5, W / 2, H / 2, Math.max(W, H) * 0.62);
+  v.addColorStop(0, "rgba(90,74,42,0)"); v.addColorStop(1, "rgba(90,74,42,0.2)");
+  c.fillStyle = v; c.fillRect(0, 0, W, H);
+})();
+
+// ===========================================================================
+// 8. RENDER: everything is a function of time t
+// ===========================================================================
+let LAND = null, STATE_GEO = null, CALI = null, lastCam = "";
+const GRATICULE = d3.geoGraticule().step([5, 5])();
+const SHOW_PROGRESS = () => document.getElementById("cProgress").checked;
+
+function show(sel, p, transform) {
+  if (!p) { sel.style("display", "none"); return; }
+  sel.style("display", null).attr("opacity", p.o).attr("transform", transform);
+}
+
+function render(t) {
+  t_ = t = Math.max(0, Math.min(TOTAL, t));
+  let i = 0; while (i < BEATS.length - 1 && t >= START[i + 1]) i++;
+  const u = t - START[i];
+  setCamera(i > 0 && u < TR[i] ? ZOOMS[i](ease(u / TR[i])) : CAMS[i]);
+
+  const camKey = proj.scale().toFixed(3) + "," + proj.translate().map(v => v.toFixed(2));
+  if (camKey !== lastCam) {
+    const landD = path(LAND);
+    g.land.attr("d", landD); g.coast.attr("d", landD); d3.select("#land-clip-path").attr("d", landD);
+    g.graticule.attr("d", path(GRATICULE));
+    const cD = path(cessionGeo), kD = path(CALI);
+    g.cessionFill.attr("d", cD); g.cessionEdge.attr("d", cD);
+    g.caliFill.attr("d", kD); g.caliEdge.attr("d", kD);
+    g.states.attr("d", path(STATE_GEO));
+    seaSel.attr("transform", d => {
+      const [x, y] = proj(d.at); let r = 0;
+      if (d.along) { const [a, b] = d.along.map(proj); r = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; }
+      return `translate(${x},${y}) rotate(${r})`;
+    });
+    stateLabelSel.attr("transform", d => `translate(${proj(d[2])})`);
+    lastCam = camKey;
+  }
+
+  // fills and borders
+  g.cessionFill.attr("fill-opacity", 0.85 * on(0.3) * (1 - 0.65 * on(A(6)) * (1 - on(A(11)))));
+  g.cessionEdge.attr("opacity", on(0.3));
+  g.caliFill.attr("fill-opacity", 0.85 * on(A(6)) * off(A(11), FILL));
+  g.caliEdge.attr("opacity", on(A(5)) * off(S(11)));
+  const stOp = on(A(3)) * off(S(5));
+  g.states.attr("opacity", stOp); stateLabelSel.attr("opacity", stOp);
+  const bDur = Math.max(0.8, Math.min(2.5, beatEnd(2) - A(2) - 0.4));
+  const bl = grow(border1848, ease(clamp01((t - A(2)) / bDur)));
+  g.border.attr("d", bl ? path(bl) : null);
+  const rDur = Math.max(0.8, Math.min(2.5, beatEnd(8) - A(8) - 0.4));
+  const rl = grow(routeLine, ease(clamp01((t - A(8)) / rDur)));
+  g.route.attr("d", rl ? path(rl) : null).attr("opacity", off(S(9)));
+
+  // place name: beat 3 and the last beat
+  const [lx, ly] = proj([-114.3, 39.4]);
+  const pl = pop(A(2) + 0.2, S(3)) || pop(A(11) + 0.2, Tk(20));
+  show(g.placeLabel, pl, pl && popTransform(pl, lx, ly));
+
+  // pins
+  const pinPop = {
+    guadalupe:  pop(A(1) - 0.2, S(2)),
+    mexicoCity: pop(A(7) - 0.2, S(8)),
+    washington: pop(A(7) - 0.1, S(9)),
+    coloma:     pop(A(6) - 0.2, S(11)) || pop(Tk(20))
+  };
+  const qPop = { mexicoCity: pop(Tk(12), S(8)), washington: pop(Tk(13), S(8)) };
+  for (const k in PIN) {
+    const p = pinPop[k];
+    if (!p) { PIN[k].style("display", "none"); continue; }
+    const [x, y] = proj(PLACES[k].at);
+    show(PIN[k], p, popTransform(p, x, y));
+    const q = qPop[k];
+    PIN[k].select(".q").attr("opacity", q ? q.o : 0);
+  }
+  const ring = PIN.coloma.select(".ring"), fp = t - Tk(10);
+  if (fp > 0 && fp < 3) {
+    const ph = fp % 1;
+    ring.attr("r", (18 + ph * 56) * fs).attr("stroke-opacity", 1 - ph).attr("stroke", "#E0B93B").attr("stroke-width", 5);
+  } else ring.attr("r", 18 * fs).attr("stroke-opacity", 1).attr("stroke", "#1a1a1a").attr("stroke-width", 2);
+
+  // marker notes
+  for (const n of NOTES) {
+    const p = pop(n.t0, n.t1);
+    if (!p) { n.node.style("display", "none"); continue; }
+    const [x, y] = proj(n.at);
+    show(n.node, p, popTransform(p, x, y, n.rot));
+  }
+
+  // props
+  const [px, py] = L.prop;
+  let coinP = null, clockP = null, barsP = null;
+  for (const [a, b, kind] of PROP_TIMES()) {
+    const p = pop(a, b);
+    if (!p) continue;
+    if (kind === "coin") coinP = p; else if (kind === "clock") clockP = p; else barsP = p;
+  }
+  show(coin, coinP, coinP && popTransform(coinP, px, py, -6));
+  show(clock, clockP, clockP && popTransform(clockP, px, py));
+  const signed = new Date(1848, 1, 2);
+  let hAng = 300 + t * 6, mAng = t * 72, date = "";
+  if (t >= S(5) && t < S(7)) {
+    const rewind = ease(clamp01((t - A(5)) / Math.max(1, Math.min(2.6, beatEnd(5) - A(5) - 0.2))));
+    date = d3.timeFormat("%b %-d, %Y")(d3.timeDay.offset(signed, -Math.round(rewind * 9)));
+    hAng = 300 - rewind * 9 * 360; mAng = -rewind * 9 * 720;
+    if (t >= S(6)) date = "";
+  }
+  handH.attr("transform", `rotate(${hAng})`); handM.attr("transform", `rotate(${mAng})`);
+  clockDate.text(date);
+  const cB = L.bars;
+  show(bars, barsP, barsP && `translate(${barsP.dx},0)`);
+  const ga = ease(clamp01((t - A(10)) / 0.8)), gb = ease(clamp01((t - A(10) - 0.4) / 1.1));
+  const ha = cB.maxH * 15 / 81 * ga, hb = cB.maxH * gb;
+  barA.attr("y", cB.base - ha).attr("height", ha); barB.attr("y", cB.base - hb).attr("height", hb);
+  barALabel.attr("y", cB.base - ha - 16).attr("opacity", ga); barBLabel.attr("y", cB.base - hb - 16).attr("opacity", gb);
+
+  // cut-out letters
+  for (const c of CUTS) for (const ch of c.chars) {
+    const p = pop(ch.t, c.t1);
+    show(ch.node, p, p && popTransform(p, ch.x, ch.y, ch.tilt));
+  }
+
+  // caption card, typed in word by word
+  const C = L.card;
+  CARDS.forEach((c, ci) => {
+    const p = pop(c.t0, c.t1, 0.14);
+    if (!p) { c.node.style("display", "none"); return; }
+    c.node.style("display", null).attr("opacity", p.o)
+      .attr("transform", `translate(${C.x + c.width / 2 + p.dx},${C.y + c.height / 2}) rotate(${C.rot + p.r * 0.5}) scale(${p.s}) translate(${-c.width / 2},${-c.height / 2})`);
+    for (const w of c.words) {
+      const wp = pop(w.t);
+      if (!wp) { w.node.style("display", "none"); continue; }
+      w.node.style("display", null).attr("opacity", wp.o)
+        .attr("transform", `translate(${w.cx},${w.cy}) rotate(${wp.r * 0.5}) scale(${0.8 + 0.2 * wp.s})`);
+    }
+  });
+
+  // progress bar
+  g.progress.style("display", SHOW_PROGRESS() ? null : "none");
+  progFill.attr("width", PB.w * t / TOTAL);
+}
+
+// ===========================================================================
+// 9. PAPER SOUNDS, made with code (Web Audio). Low volume.
+// ===========================================================================
+const VOLUME = 0.28;
+function noiseBuf(ctx) {
+  if (ctx._nb) return ctx._nb;
+  const len = ctx.sampleRate * 2, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0), r = rng(99);
+  for (let i = 0; i < len; i++) d[i] = r() * 2 - 1;
+  return (ctx._nb = b);
+}
+function burst(ctx, dest, t, o) {
+  const src = ctx.createBufferSource(); src.buffer = noiseBuf(ctx);
+  const f = ctx.createBiquadFilter(); f.type = o.type || "bandpass"; f.frequency.value = o.f; f.Q.value = o.q || 0.8;
+  const env = ctx.createGain(), a = o.a || 0.003, d = o.d;
+  env.gain.setValueAtTime(0.0001, t); env.gain.linearRampToValueAtTime(o.g, t + a); env.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+  src.connect(f).connect(env).connect(dest);
+  src.start(t, (t * 7.31) % 1.5, a + d + 0.05);
+  return f;
+}
+const SOUNDS = {
+  pop(ctx, dest, t, v = 1) {   // paper flick + soft thump
+    burst(ctx, dest, t, { f: 1900, q: 0.7, d: 0.12, g: 0.55 * v });
+    const o = ctx.createOscillator(), e = ctx.createGain();
+    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(60, t + 0.08);
+    e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(0.22 * v, t + 0.005); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+    o.connect(e).connect(dest); o.start(t); o.stop(t + 0.12);
+  },
+  tick(ctx, dest, t, v = 1) {  // tiny paper tap
+    burst(ctx, dest, t, { type: "highpass", f: 3200, d: 0.035, g: 0.28 * v });
+  },
+  swish(ctx, dest, t) {        // paper sliding under the camera
+    const f = burst(ctx, dest, t, { f: 600, q: 0.6, a: 0.45, d: 0.7, g: 0.2 });
+    f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(2200, t + 0.45); f.frequency.exponentialRampToValueAtTime(700, t + 1.1);
+  },
+  marker(ctx, dest, t) {       // three quick marker strokes
+    for (let k = 0; k < 3; k++) burst(ctx, dest, t + k * 0.1, { f: 1300 + k * 250, q: 2.5, a: 0.02, d: 0.08, g: 0.3 });
+  }
+};
+function scheduleSounds(ctx, dest, from, at) {
+  for (const e of EVENTS) if (e.t >= from) SOUNDS[e.kind](ctx, dest, at + e.t - from, e.v);
+}
+let actx = null, liveBus = null;
+function startSounds(from) {
+  stopSounds();
+  if (!document.getElementById("cSound").checked) return 0;
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  actx.resume();
+  liveBus = actx.createGain(); liveBus.gain.value = VOLUME; liveBus.connect(actx.destination);
+  scheduleSounds(actx, liveBus, from, actx.currentTime + 0.08);
+  return 80;
+}
+function stopSounds() { if (liveBus) { liveBus.disconnect(); liveBus = null; } }
+
+async function renderSoundWav() {
+  const sr = 44100, ctx = new OfflineAudioContext(2, Math.ceil(sr * (TOTAL + 0.5)), sr);
+  const bus = ctx.createGain(); bus.gain.value = VOLUME; bus.connect(ctx.destination);
+  scheduleSounds(ctx, bus, 0, 0);
+  const buf = await ctx.startRendering();
+  const n = buf.length, out = new DataView(new ArrayBuffer(44 + n * 4));
+  const ws = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+  ws(0, "RIFF"); out.setUint32(4, 36 + n * 4, true); ws(8, "WAVEfmt "); out.setUint32(16, 16, true);
+  out.setUint16(20, 1, true); out.setUint16(22, 2, true); out.setUint32(24, sr, true); out.setUint32(28, sr * 4, true);
+  out.setUint16(32, 4, true); out.setUint16(34, 16, true); ws(36, "data"); out.setUint32(40, n * 4, true);
+  const L0 = buf.getChannelData(0), R0 = buf.getChannelData(1);
+  for (let i = 0; i < n; i++) {
+    out.setInt16(44 + i * 4, Math.max(-1, Math.min(1, L0[i])) * 32767, true);
+    out.setInt16(46 + i * 4, Math.max(-1, Math.min(1, R0[i])) * 32767, true);
+  }
+  return new Blob([out], { type: "audio/wav" });
+}
+
+// ===========================================================================
+// 10. PLAYBACK, RECORD MODE, CONTROLS
+// ===========================================================================
+let playing = false, startedAt = 0, pausedAt = 0, onEnd = null;
+const voice = new Audio(); let voiceURL = null;
+
+function tick(now) {
+  if (!playing) return;
+  const t = (now - startedAt) / 1000;
+  if (t >= TOTAL) { render(TOTAL); playing = false; pausedAt = TOTAL; voice.pause(); updatePlayBtn(); if (onEnd) onEnd(); return; }
+  render(Math.max(0, t));
+  requestAnimationFrame(tick);
+}
+function play(from = 0) {
+  const lead = startSounds(from);
+  if (voiceURL) { voice.currentTime = from; setTimeout(() => voice.play(), lead); }
+  startedAt = performance.now() + lead - from * 1000;
+  playing = true; updatePlayBtn(); requestAnimationFrame(tick);
+}
+function pause() {
+  if (!playing) return;
+  playing = false; pausedAt = (performance.now() - startedAt) / 1000; stopSounds(); voice.pause(); updatePlayBtn();
+}
+function toggle() { if (playing) pause(); else play(pausedAt >= TOTAL ? 0 : pausedAt); }
+function restart() { pause(); pausedAt = 0; play(0); }
+function updatePlayBtn() { document.getElementById("bPlay").textContent = playing ? "❚❚ Pause" : "▶ Play"; }
+
+async function record() {
+  pause(); onEnd = null;
+  document.body.classList.add("rec");
+  try { await document.documentElement.requestFullscreen(); } catch (e) {}
+  await document.fonts.ready;
+  render(0);
+  await new Promise(r => setTimeout(r, 3000));
+  onEnd = () => { onEnd = null; };     // stays on the last frame, buttons stay hidden
+  play(0);
+}
+function leaveRecord() { if (!playing) document.body.classList.remove("rec"); }
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) { pause(); document.body.classList.remove("rec"); } });
+
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  stage.style.transform = `scale(${s}) translate(${-W / 2}px, ${-H / 2}px)`;
+}
+addEventListener("resize", fit); fit();
+
+// --- controls
+const $ = id => document.getElementById(id);
+const store = (k, v) => { try { localStorage.setItem("goldmine." + k, v); } catch (e) {} };
+const load = k => { try { return localStorage.getItem("goldmine." + k); } catch (e) { return null; } };
+$("cSound").checked = (params.get("sound") ?? load("sound") ?? "1") !== "0";
+$("cProgress").checked = (params.get("progress") ?? load("progress") ?? "1") !== "0";
+$("cSound").onchange = e => { store("sound", e.target.checked ? "1" : "0"); if (!e.target.checked) stopSounds(); else if (playing) { const t = (performance.now() - startedAt) / 1000; startSounds(t); } };
+$("cProgress").onchange = e => { store("progress", e.target.checked ? "1" : "0"); render(playing ? (performance.now() - startedAt) / 1000 : pausedAt); };
+$(LAYOUT === "phone" ? "lPhone" : "lWide").classList.add("on");
+$("bPlay").onclick = toggle;
+$("bRestart").onclick = restart;
+$("bRecord").onclick = record;
+$("bCollapse").onclick = () => $("ui").classList.toggle("collapsed");
+$("bWav").onclick = async () => {
+  const blob = await renderSoundWav(), a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `paper-sounds-${TOTAL.toFixed(1)}s.wav`; a.click();
+};
+$("fVoice").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (voiceURL) URL.revokeObjectURL(voiceURL);
+  voiceURL = URL.createObjectURL(f); voice.src = voiceURL;
+};
+addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+  if (e.code === "Space") { e.preventDefault(); toggle(); }
+  if (e.key === "r" || e.key === "R") restart();
+  if (e.key === "h" || e.key === "H") $("ui").classList.toggle("collapsed");
+});
+stage.addEventListener("click", () => { if (!document.body.classList.contains("rec")) toggle(); });
+
+function timesText(tm) {
+  const fmt = s => s.toFixed(2).padStart(6);
+  return SENTENCES.map(([s], k) => `${fmt(tm.starts[k])}   ${s}`).join("\n") + `\nEND ${tm.end.toFixed(2)}`;
+}
+function refreshTable() {
+  const fmt = s => s.toFixed(2) + " s";
+  $("beatTable").innerHTML = "<tr><th>Beat</th><th>Start</th><th>Caption</th></tr>" +
+    BEATS.map((b, i) => `<tr><td>${i + 1}</td><td>${fmt(S(i))}</td><td>${b.cap}</td></tr>`).join("");
+  $("totalLen").textContent = `· total ${TOTAL.toFixed(2)} s${TIMING.estimated ? " (estimated)" : ""}`;
+}
+function applyTiming(tm, msg) {
+  setTiming(tm); buildTimed(); refreshTable(); lastCam = "";
+  pause(); pausedAt = 0; render(0);
+  $("timesMsg").innerHTML = msg || "";
+}
+$("bApply").onclick = () => {
+  const p = parseTimes($("tTimes").value);
+  if (p.starts.length !== SENTENCES.length) {
+    $("timesMsg").innerHTML = `<span class="err">Found ${p.starts.length} start times; the voiceover has ${SENTENCES.length} sentences. One per line, please.</span>`;
+    return;
+  }
+  for (let k = 1; k < p.starts.length; k++) if (p.starts[k] <= p.starts[k - 1]) {
+    $("timesMsg").innerHTML = `<span class="err">Time on line ${k + 1} is not after line ${k}.</span>`; return;
+  }
+  const tm = { starts: p.starts, end: p.end, estimated: false };
+  if (!tm.end) tm.end = p.starts[p.starts.length - 1] + spokenWords(SENTENCES[SENTENCES.length - 1][0]) / 2.6 + 1.2;
+  store("times", JSON.stringify(tm));
+  applyTiming(tm, "Times applied. Each beat now starts on its sentence.");
+};
+$("bReset").onclick = () => {
+  store("times", ""); const tm = estimateTimes();
+  $("tTimes").value = timesText(tm); applyTiming(tm, "Using estimated times (about 165 words a minute).");
+};
+
+// timing from ?times=..., saved times, or estimates
+function initialTiming() {
+  if (params.has("times")) {
+    const p = parseTimes(params.get("times").split(",").join("\n"));
+    if (p.starts.length === SENTENCES.length) return { starts: p.starts, end: p.end || null, estimated: false };
+  }
+  const saved = load("times");
+  if (saved) { try { const tm = JSON.parse(saved); if (tm.starts.length === SENTENCES.length) return tm; } catch (e) {} }
+  return estimateTimes();
+}
+setTiming(initialTiming());
+$("tTimes").value = timesText({ starts: TIMING.starts, end: TOTAL });
+
+window.renderAt = render;
+window.getTotal = () => TOTAL;
+window.getBeats = () => BEATS.map((b, i) => ({ beat: i + 1, start: +S(i).toFixed(2), caption: b.cap }));
+window.renderSoundWavBase64 = async () => {
+  const b = await renderSoundWav(), buf = new Uint8Array(await b.arrayBuffer());
+  let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+Promise.all([
+  fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/land-50m.json").then(r => r.json()),
+  fetch("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json").then(r => r.json()),
+  document.fonts.load('40px "Permanent Marker"').catch(() => null)
+]).then(([worldData, us]) => {
+  const all = topojson.feature(worldData, worldData.objects.land).features[0].geometry;
+  LAND = { type: "MultiPolygon", coordinates: all.coordinates.filter(p => {
+    const [[x0, y0], [x1, y1]] = d3.geoBounds({ type: "Polygon", coordinates: p });
+    return x0 <= x1 && x1 > -170 && x0 < -40 && y1 > -5 && y0 < 75;
+  }) };
+  const states = topojson.feature(us, us.objects.states).features;
+  const keep = new Set(STATES.map(s => s[0]));
+  STATE_GEO = { type: "FeatureCollection", features: states.filter(f => keep.has(f.id)) };
+  CALI = states.find(f => f.id === "06");
+  buildTimed(); refreshTable();
+  document.body.dataset.ready = "1";
+  if (params.has("t")) { $("ui").style.display = "none"; render(parseFloat(params.get("t")) || 0); }
+  else render(0);
+});
+</script>
+</body>
+</html>
