@@ -5,8 +5,9 @@ Files in this folder:
 | File | What it is |
 |---|---|
 | `story.html` | The full story page: paper layer, voice timing, paper sounds, Record mode, wide and phone layouts |
-| `mexico-gold-mine-wide-1920x1080.mp4` | Finished wide video, rendered frame by frame, with paper sounds, no voice |
-| `mexico-gold-mine-phone-1080x1920.mp4` | Finished phone video (Shorts, Reels, TikTok), with paper sounds, no voice |
+| `mexico-gold-mine-wide-1920x1080.mp4` | Finished wide video, rendered frame by frame, with narration and paper sounds |
+| `mexico-gold-mine-phone-1080x1920.mp4` | Finished phone video (Shorts, Reels, TikTok), with narration and paper sounds |
+| `voiceover.mp3` | Custom narration (Gemini TTS, voice "Charon"), cleaned and leveled to about -16 LUFS. `story.html` plays it automatically (`?voice=0` turns it off) |
 | `animated.html`, `index.html` | Earlier versions (animation only, still frame) |
 
 ## Voiceover (152 words, 24 sentences)
@@ -38,25 +39,27 @@ Read it as written. The **bold** sentences start a new beat.
 23. Gold hunters overran his land.
 24. He died in debt.
 
-## Beats (estimated times until you paste yours)
+## Beats (timed to `voiceover.mp3`)
 
-| Beat | Starts on sentence | Start (est.) | Caption |
+Each start time was measured from the narration's pauses and checked by transcribing every sentence clip.
+
+| Beat | Starts on sentence | Start | Caption |
 |---|---|---|---|
 | 1 | 1 | 0.00 s | Mexico sold California for $15M |
-| 2 | 2 | 3.00 s | Signed: February 2, 1848 |
-| 3 | 4 | 8.59 s | 525,000 square miles changed hands |
-| 4 | 5 | 12.47 s | Seven future US states |
-| 5 | 6 | 17.09 s | Under 5 cents an acre |
-| 6 | 8 | 20.86 s | But rewind nine days |
-| 7 | 9 | 24.38 s | Jan 24: gold at Sutter's Mill |
-| 8 | 12 | 32.77 s | Neither government knew yet |
-| 9 | 15 | 37.15 s | Washington confirmed it December 1848 |
-| 10 | 17 | 42.38 s | 1852 alone: $81 million mined |
-| 11 | 18 | 48.09 s | One year, five times the price |
-| 12 | 20 | 54.04 s | Mexico sold a gold mine |
+| 2 | 2 | 4.29 s | Signed: February 2, 1848 |
+| 3 | 4 | 9.27 s | 525,000 square miles changed hands |
+| 4 | 5 | 12.97 s | Seven future US states |
+| 5 | 6 | 17.90 s | Under 5 cents an acre |
+| 6 | 8 | 21.72 s | But rewind nine days |
+| 7 | 9 | 25.62 s | Jan 24: gold at Sutter's Mill |
+| 8 | 12 | 34.99 s | Neither government knew yet |
+| 9 | 15 | 38.95 s | Washington confirmed it December 1848 |
+| 10 | 17 | 43.78 s | 1852 alone: $81 million mined |
+| 11 | 18 | 49.81 s | One year, five times the price |
+| 12 | 20 | 54.57 s | Mexico sold a gold mine |
 
-Estimated total: **64.85 s**, at about 165 words a minute, the pace of most voice tools. If your
-recording runs long, speed the voice up to 1.1x in the voice tool: that brings it near 59 s.
+Voice ends at 63.67 s; the last frame holds to **65.5 s**. The finished MP4s already have the voice in,
+so Steps 1 and 3 below are only needed if you record a different voice yourself.
 
 ## Step 1: get the sentence start times
 

@@ -88,7 +88,7 @@
   <h3>Voice</h3>
   <div class="note">Paste the start time of every sentence, one per line (seconds, or m:ss.s). Add a last line <b>END 63.2</b> for the end of the voice. Leave as is to use estimated times.</div>
   <textarea id="tTimes" spellcheck="false"></textarea>
-  <div class="bar"><button id="bApply">Apply times</button><button id="bReset">Use estimates</button></div>
+  <div class="bar"><button id="bApply">Apply times</button><button id="bReset">Use narration times</button></div>
   <div id="timesMsg" class="note"></div>
   <label>Preview with your voice file: <input type="file" id="fVoice" accept="audio/*"></label>
   <h3>Beats <span id="totalLen" class="note"></span></h3>
@@ -184,6 +184,8 @@ function estimateTimes() {
   for (const [s] of SENTENCES) { out.push(+t.toFixed(2)); t += spokenWords(s) / 2.75 + 0.25; }
   return { starts: out, end: +(t + 1.2).toFixed(2), estimated: true };
 }
+// Sentence starts measured from voiceover.mp3 (custom narration). END = voice end plus a 1.8 s hold.
+const VOICE_TIMES = { starts: [0, 4.29, 7.63, 9.27, 12.97, 17.9, 19.06, 21.72, 25.62, 28.17, 33.32, 34.99, 36.86, 37.32, 38.95, 41.94, 43.78, 49.81, 51.25, 54.57, 57.36, 59.29, 60.76, 62.83], end: 65.5, estimated: false };
 function parseTimes(text) {
   const starts = []; let end = null;
   for (const raw of text.split(/\n/)) {
@@ -805,6 +807,8 @@ async function renderSoundWav() {
 // ===========================================================================
 let playing = false, startedAt = 0, pausedAt = 0, onEnd = null;
 const voice = new Audio(); let voiceURL = null;
+// The narration next to this page plays by default. ?voice=0 turns it off.
+if (params.get("voice") !== "0") { voiceURL = "voiceover.mp3"; voice.src = voiceURL; voice.preload = "auto"; }
 
 function tick(now) {
   if (!playing) return;
@@ -865,7 +869,7 @@ $("bWav").onclick = async () => {
 };
 $("fVoice").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
-  if (voiceURL) URL.revokeObjectURL(voiceURL);
+  if (voiceURL && voiceURL.startsWith("blob:")) URL.revokeObjectURL(voiceURL);
   voiceURL = URL.createObjectURL(f); voice.src = voiceURL;
 };
 addEventListener("keydown", e => {
@@ -906,8 +910,8 @@ $("bApply").onclick = () => {
   applyTiming(tm, "Times applied. Each beat now starts on its sentence.");
 };
 $("bReset").onclick = () => {
-  store("times", ""); const tm = estimateTimes();
-  $("tTimes").value = timesText(tm); applyTiming(tm, "Using estimated times (about 165 words a minute).");
+  store("times", ""); const tm = VOICE_TIMES;
+  $("tTimes").value = timesText(tm); applyTiming(tm, "Using the built-in narration times (voiceover.mp3).");
 };
 
 // timing from ?times=..., saved times, or estimates
@@ -918,7 +922,7 @@ function initialTiming() {
   }
   const saved = load("times");
   if (saved) { try { const tm = JSON.parse(saved); if (tm.starts.length === SENTENCES.length) return tm; } catch (e) {} }
-  return estimateTimes();
+  return VOICE_TIMES;
 }
 setTiming(initialTiming());
 $("tTimes").value = timesText({ starts: TIMING.starts, end: TOTAL });
